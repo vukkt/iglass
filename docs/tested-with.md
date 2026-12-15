@@ -1,15 +1,15 @@
 # Tested with
 
 Every week, CI checks iglass against the latest release of each terminal it can install on
-GitHub's machines. The last run, on 2026-12-07 ([its log](https://github.com/vukkt/iglass/actions/runs/47903300652)), checked:
+GitHub's machines. The last run, on 2026-12-15 ([its log](https://github.com/vukkt/iglass/actions/runs/49442800215)), checked:
 
 | | Version | What CI checks |
 |---|---|---|
 | Ghostty (Linux) | 1.4.0 | `ghostty +validate-config` accepts what iglass writes; uninstall restores the config byte for byte |
 | kitty (Linux) | 0.51.1 | kitty's own config parser reads what iglass writes; install and uninstall end to end |
 | kitty (macOS) | 0.51.1 | the same, on macOS |
-| Warp (Linux) | 0.2026.12.02.08.21.stable.02 | what iglass writes, against the settings schema this Warp ships |
-| macOS | 15.8.2 | the whole test suite, with macOS's own `plutil`, `defaults` and bash 3.2 |
+| Warp (Linux) | 0.2026.12.09.08.19.stable.01 | what iglass writes, against the settings schema this Warp ships |
+| macOS | 15.8.3 | the whole test suite, with macOS's own `plutil`, `defaults` and bash 3.2 |
 | Ubuntu | 24.04 | the whole test suite, with gawk |
 
 iTerm2 doesn't run on GitHub's machines, so its tests check the profiles iglass writes with
