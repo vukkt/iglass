@@ -27,9 +27,17 @@ jobs:
         run: |
           mkdir -p _site/screenshots
           cp -R site/. _site/
-          for f in ghostty-clear ghostty-frosted ghostty-tinted ghostty-solid linux-kde-frosted frosted \
-            kitty-frosted kitty-frosted-light warp-frosted warp-frosted-light; do
-            cp "docs/screenshots/$f.png" _site/screenshots/
+          # The page builds the names itself: every terminal, glass level and appearance.
+          cp docs/screenshots/*.png _site/screenshots/
+          for app in "" ghostty- kitty- warp-; do
+            for f in clear frosted tinted solid; do
+              test -f "_site/screenshots/$app$f.png" && test -f "_site/screenshots/$app$f-light.png" ||
+                { echo "missing screenshots: $app$f"; exit 1; }
+            done
+          done
+          for f in kde-frosted gnome-tinted; do
+            test -f "_site/screenshots/linux-$f.png" && test -f "_site/screenshots/linux-$f-light.png" ||
+              { echo "missing screenshots: linux-$f"; exit 1; }
           done
           cp docs/social-preview.png _site/og.png
           # Every file the page references must exist.
