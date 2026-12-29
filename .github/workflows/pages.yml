@@ -1,6 +1,7 @@
 name: Website
 
 # Publishes site/ to https://vukkt.github.io/iglass/, with images taken from docs/ at build time.
+# automerge.yml starts it for PRs that merge themselves; keep the paths there the same.
 on:
   push:
     branches: [main]
