@@ -3,25 +3,83 @@ name: Auto-merge
 # PRs from Dependabot, and PRs labelled automerge, merge themselves: this turns on GitHub's
 # auto-merge for them, and the rules on main decide when (CI's macos and linux checks pass).
 # PRs from forks never qualify, and only people who can write here can add the label.
+#
+# A merge made with the workflow's token starts no workflows by itself, so when CI has finished
+# on such a PR, this also starts the Website workflow if the merge changed the website.
 on:
   pull_request:
     types: [opened, reopened, synchronize, labeled]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   enable:
     if: >-
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.pull_request.user.login == 'dependabot[bot]' ||
        contains(github.event.pull_request.labels.*.name, 'automerge'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Turn on auto-merge
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.html_url }}
         run: gh pr merge --auto --squash "$PR"
+
+  # After enable as well: a PR that gets its label once CI has passed merges right there.
+  website:
+    needs: enable
+    if: >-
+      !cancelled() &&
+      (needs.enable.result == 'success' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch != 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write # start the Website workflow
+    steps:
+      - name: Publish the website if the merge changed it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          # After CI, GitHub takes a few seconds to merge. Before it, there is nothing to wait for.
+          tries=1
+          if [[ -z "$PR" ]]; then
+            tries=12
+            PR=$(gh api "$api/commits/$SHA/pulls" --jq '.[0].number // empty')
+            [[ -n "$PR" ]] || { echo "No PR for $SHA."; exit 0; }
+          fi
+          while :; do
+            state=$(gh api "$api/pulls/$PR" --jq 'if .merged then "merged by \(.merged_by.type)"
+              elif .state == "open" and .auto_merge then "waiting" else "not merging itself" end')
+            tries=$((tries - 1))
+            [[ "$state" == waiting && "$tries" -gt 0 ]] || break
+            sleep 10
+          done
+          echo "PR $PR: $state."
+          # A merge by a person starts the Website workflow as usual.
+          [[ "$state" == "merged by Bot" ]] || exit 0
+          # The same paths as in pages.yml.
+          files=$(gh api "$api/pulls/$PR/files" --paginate --jq '.[] | .filename, .previous_filename // empty')
+          if grep -qE '^(site/|docs/screenshots/|docs/social-preview\.png$|\.github/workflows/pages\.yml$)' <<<"$files"; then
+            gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+            echo "Started the Website workflow."
+          else
+            echo "The website didn't change."
+          fi

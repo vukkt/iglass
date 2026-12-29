@@ -91,7 +91,7 @@ them can't fix something by itself.
 | Test every change on macOS and Linux, with the real Ghostty, kitty and Warp | CI | every PR and push |
 | Test against the newest Warp, Ghostty and kitty, and record them in [docs/tested-with.md](docs/tested-with.md) through a PR that merges itself | CI | Mondays |
 | Update the GitHub Actions the workflows use, in one PR, once a release is a week old | Dependabot | monthly |
-| Merge Dependabot's PRs and PRs labelled `automerge`, once CI passes on them | [Auto-merge](.github/workflows/automerge.yml) | each such PR |
+| Merge Dependabot's PRs and PRs labelled `automerge`, once CI passes on them, and publish the website if they changed it | [Auto-merge](.github/workflows/automerge.yml) | each such PR |
 | Publish the release for a new version; check Homebrew and the portfolio are on the latest release, and rerun the Release workflow if not; turn workflows GitHub switched off back on; check the latest CI, Release and Website runs, the weekly run, and stuck bot PRs | [Autopilot](tools/autopilot.sh) | daily, and when the version changes |
 | Check Autopilot itself ran and succeeded | CI | Mondays |
 | Update Homebrew and the portfolio for a release | [Release](.github/workflows/release.yml) | each release |
