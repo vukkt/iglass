@@ -9,8 +9,8 @@
 # Colors come from the same contrast-checked palette as the iTerm2 profiles and Ghostty themes.
 # kitty resets every color a theme file leaves out, so each file sets them all. Theme files
 # (the *-theme.auto.conf files kitty switches between) only carry colors; opacity and blur live
-# in iglass.conf. The macOS title bar color is one of those colors: "background" makes the title
-# bar part of the glass, as in native apps.
+# in iglass.conf. The title bar colors (macOS, and Wayland desktops such as GNOME) are among those
+# colors: "background" makes the title bar part of the glass, as in native apps.
 
 $palette[0] as $p |
 (if $o.contrast == "high" then $p.highContrast else $p end) as $colors |
@@ -31,5 +31,5 @@ def hex: "#" + ([."Red Component", ."Green Component", ."Blue Component"] | map(
   "url_color \($c["Link Color"] | hex)"
 ]
 + [range(0; 16) as $i | "color\($i) \($c["Ansi \($i) Color"] | hex)"]
-+ (if $o.window == "keep" then [] else ["macos_titlebar_color background"] end)
++ (if $o.window == "keep" then [] else ["macos_titlebar_color background", "wayland_titlebar_color background"] end)
 ) | join("\n") + "\n"

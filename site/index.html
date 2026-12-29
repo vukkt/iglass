@@ -6,21 +6,26 @@
 <title>iglass · Liquid Glass for your terminal</title>
 <meta name="description" content="A free, open-source Liquid Glass theme for iTerm2, Ghostty, kitty and Warp on macOS and Linux. Contrast-checked, light and dark, fully reversible.">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#06070b">
+<meta name="theme-color" content="#06070b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eceef4" media="(prefers-color-scheme: light)">
 <link rel="canonical" href="https://vukkt.github.io/iglass/">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="iglass">
 <meta property="og:title" content="iglass · Liquid Glass for your terminal">
 <meta property="og:description" content="A free, open-source Liquid Glass theme for iTerm2, Ghostty, kitty and Warp on macOS and Linux.">
 <meta property="og:url" content="https://vukkt.github.io/iglass/">
 <meta property="og:image" content="https://vukkt.github.io/iglass/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="iglass: a Liquid Glass theme for iTerm2, Ghostty, kitty and Warp, shown in a translucent Ghostty window.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230a84ff'/%3E%3Cstop offset='.55' stop-color='%23bf5af2'/%3E%3Cstop offset='1' stop-color='%23ff375f'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='url(%23g)'/%3E%3Crect x='9' y='12' width='46' height='40' rx='9' fill='white' fill-opacity='.28' stroke='white' stroke-opacity='.75' stroke-width='2'/%3E%3Cpath d='M18 26l7 6-7 6' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
   :root {
     --bg: #06070b;
     --text: #f5f5f7;
-    --muted: rgba(245, 245, 247, 0.66);
-    --faint: rgba(245, 245, 247, 0.42);
+    --muted: rgba(245, 245, 247, 0.8);
+    --faint: rgba(245, 245, 247, 0.7);
     --glass: rgba(28, 30, 40, 0.42);
     --glass-strong: rgba(28, 30, 40, 0.62);
     --stroke: rgba(255, 255, 255, 0.14);
@@ -29,14 +34,14 @@
     --green: #32d74b;
     --shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.7);
     --blob-a: #0a84ff; --blob-b: #bf5af2; --blob-c: #ff375f; --blob-d: #ff9f0a; --blob-e: #64d2ff;
-    --blob-alpha: 0.55;
+    --blob-alpha: 0.4;
   }
   @media (prefers-color-scheme: light) {
     :root {
       --bg: #eceef4;
       --text: #1d1d1f;
-      --muted: rgba(29, 29, 31, 0.68);
-      --faint: rgba(29, 29, 31, 0.45);
+      --muted: rgba(29, 29, 31, 0.74);
+      --faint: rgba(29, 29, 31, 0.68);
       --glass: rgba(255, 255, 255, 0.5);
       --glass-strong: rgba(255, 255, 255, 0.72);
       --stroke: rgba(0, 0, 0, 0.08);
@@ -79,6 +84,7 @@
 
   nav { position: sticky; top: 12px; z-index: 10; margin-top: 12px; }
   nav .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 20px; border-radius: 999px; }
+  nav .bar { background: var(--glass-strong); } /* readable over screenshots scrolling under it */
   .brand { font-weight: 700; letter-spacing: -0.02em; text-decoration: none; font-size: 19px; }
   nav .links { display: flex; gap: 6px; align-items: center; }
   .pill-link { text-decoration: none; font-size: 15px; font-weight: 600; padding: 8px 14px; border-radius: 999px; color: var(--muted); }
@@ -91,20 +97,21 @@
 
   .reel { position: relative; margin: 36px auto 0; border-radius: 28px; overflow: hidden; padding: 8px; }
   .reel video { display: block; width: 100%; height: auto; border-radius: 21px; background: #06070b; aspect-ratio: 16 / 9; }
-  .sound {
-    position: absolute; right: 22px; bottom: 22px; display: inline-flex; gap: 8px; align-items: center;
-    font: 600 14px/1 inherit; color: #fff; padding: 10px 14px; border-radius: 999px; cursor: pointer;
-    background: rgba(20, 20, 28, 0.45); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
-    border: 1px solid rgba(255, 255, 255, 0.22); font-family: inherit;
+  .reel-buttons { position: absolute; right: 22px; bottom: 22px; display: flex; gap: 8px; }
+  .reel-buttons[hidden] { display: none; }
+  .reel-buttons button {
+    font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1; color: #fff; padding: 10px 14px; border-radius: 999px; cursor: pointer;
+    background: rgba(20, 20, 28, 0.62); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.22);
   }
-  .sound:hover { background: rgba(20, 20, 28, 0.62); }
+  .reel-buttons button:hover { background: rgba(20, 20, 28, 0.78); }
 
-  .install { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-width: 760px; margin: 44px auto 0; }
+  .install { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-width: 760px; margin: 44px auto 0; scroll-margin-top: 96px; }
   .cmd { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 22px; border-radius: 18px; }
   .cmd code { flex: 1; min-width: 0; font: 500 16px/1.4 ui-monospace, "SF Mono", Menlo, monospace; overflow-x: auto; white-space: nowrap; }
   .cmd code .p { color: var(--green); margin-right: 10px; }
   .cmd .label { font-size: 13px; font-weight: 600; color: var(--faint); white-space: nowrap; }
-  .copy { font: 600 13px/1 inherit; font-family: inherit; color: var(--text); background: var(--glass-strong); border: 1px solid var(--stroke); border-radius: 999px; padding: 9px 14px; cursor: pointer; }
+  .copy { font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; color: var(--text); background: var(--glass-strong); border: 1px solid var(--stroke); border-radius: 999px; padding: 9px 14px; cursor: pointer; }
   .then { text-align: center; color: var(--muted); font-size: 15px; margin-top: 4px; }
   .then code { font: 500 15px ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); }
 
@@ -140,10 +147,9 @@
   .cta .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 26px; }
   .button { text-decoration: none; font-weight: 600; padding: 14px 24px; border-radius: 999px; font-size: 16px; }
   .button.solid { background: var(--text); color: var(--bg); }
-  footer { color: var(--faint); font-size: 13.5px; text-align: center; padding: 40px 0 56px; }
-  footer a { color: var(--muted); }
+  footer { color: var(--muted); font-size: 13.5px; text-align: center; padding: 40px 0 56px; }
 
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   @media (max-width: 900px) {
     .grid { grid-template-columns: 1fr 1fr; }
     .variants { grid-template-columns: 1fr 1fr; }
@@ -154,7 +160,8 @@
     nav .links .hide-sm { display: none; }
     .reel { border-radius: 20px; padding: 5px; }
     .reel video { border-radius: 16px; }
-    .sound { right: 14px; bottom: 14px; padding: 8px 12px; }
+    .reel-buttons { right: 14px; bottom: 14px; }
+    .reel-buttons button { padding: 8px 12px; }
     .cmd { padding-left: 16px; gap: 10px; }
     .cmd code { font-size: 13.5px; }
     .cmd .label { display: none; }
@@ -186,21 +193,24 @@
     <h1>Liquid Glass<br>for your terminal.</h1>
     <p class="lede">A free, open-source theme for iTerm2, Ghostty, kitty and Warp, on macOS and Linux. Translucent, built from Apple's system colors, and contrast-checked so it stays readable.</p>
     <div class="reel glass">
-      <video id="reel" src="media/iglass-reel.mp4" poster="media/poster.jpg" muted loop playsinline preload="metadata"
+      <video id="reel" src="media/iglass-reel.mp4" poster="media/poster.jpg" width="1920" height="1080" controls muted loop playsinline preload="metadata"
              aria-label="A 15-second film: a glass capsule opens into a terminal, iglass installs, and the glass levels, accent colors and light and dark modes are shown."></video>
-      <button class="sound" id="sound" type="button" aria-pressed="false">🔈 Sound on</button>
+      <div class="reel-buttons" id="reel-buttons" hidden>
+        <button id="pause" type="button">Pause</button>
+        <button id="sound" type="button"><span aria-hidden="true">🔈</span> Sound on</button>
+      </div>
     </div>
   </header>
 
   <div class="install" id="install">
     <div class="cmd glass">
-      <code><span class="p">❯</span>brew install vukkt/tap/iglass</code>
+      <code id="cmd-brew"><span class="p" aria-hidden="true">❯</span>brew install vukkt/tap/iglass</code>
       <span class="label">macOS · Linux</span>
-      <button class="copy" type="button" data-copy="brew install vukkt/tap/iglass">Copy</button>
+      <button class="copy" type="button" aria-describedby="cmd-brew" aria-live="polite" data-copy="brew install vukkt/tap/iglass">Copy</button>
     </div>
     <div class="cmd glass">
-      <code><span class="p">❯</span>curl -fsSL https://raw.githubusercontent.com/vukkt/iglass/main/install.sh | bash</code>
-      <button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/vukkt/iglass/main/install.sh | bash">Copy</button>
+      <code id="cmd-curl" tabindex="0"><span class="p" aria-hidden="true">❯</span>curl -fsSL https://raw.githubusercontent.com/vukkt/iglass/main/install.sh | bash</code>
+      <button class="copy" type="button" aria-describedby="cmd-curl" aria-live="polite" data-copy="curl -fsSL https://raw.githubusercontent.com/vukkt/iglass/main/install.sh | bash">Copy</button>
     </div>
     <p class="then">Then run <code>iglass install</code>. Undo everything with <code>iglass uninstall</code>. Tab completion for bash, zsh and fish comes with it.</p>
   </div>
@@ -209,24 +219,24 @@
     <h2>Glass, done carefully.</h2>
     <p class="sub">Only the look changes. Your font, shortcuts and shell stay yours, and everything iglass touches can be restored exactly.</p>
     <div class="grid">
-      <div class="card glass"><div class="icon" style="background:linear-gradient(135deg,#0a84ff,#64d2ff)">◐</div>
+      <div class="card glass"><div class="icon" aria-hidden="true" style="background:linear-gradient(135deg,#0a84ff,#64d2ff)">◐</div>
         <h3>Real Liquid Glass</h3><p>In Ghostty on macOS 26+, iglass uses Apple's own glass material, not an imitation.</p></div>
-      <div class="card glass"><div class="icon" style="background:linear-gradient(135deg,#bf5af2,#5e5ce6)">▤</div>
+      <div class="card glass"><div class="icon" aria-hidden="true" style="background:linear-gradient(135deg,#bf5af2,#5e5ce6)">▤</div>
         <h3>Four levels of glass</h3><p>Clear, Frosted, Tinted and Solid, mirroring Apple's options. Pick how much shows through.</p></div>
-      <div class="card glass"><div class="icon" style="background:linear-gradient(135deg,#ff375f,#ff9f0a)">●</div>
-        <h3>Eight accents</h3><p>The macOS accent colors, for your cursor, selection and links.</p></div>
-      <div class="card glass"><div class="icon" style="background:linear-gradient(135deg,#1d1d1f,#8e8e93)">☾</div>
+      <div class="card glass"><div class="icon" aria-hidden="true" style="background:linear-gradient(135deg,#ff375f,#ff9f0a)">●</div>
+        <h3>Eight accents</h3><p>The macOS accent colors, for your cursor and selection, and for links in iTerm2 and kitty.</p></div>
+      <div class="card glass"><div class="icon" aria-hidden="true" style="background:linear-gradient(135deg,#1d1d1f,#8e8e93)">☾</div>
         <h3>Light and dark</h3><p>Separate palettes that follow your system, or stay dark with <code>--appearance dark</code>.</p></div>
-      <div class="card glass"><div class="icon" style="background:linear-gradient(135deg,#32d74b,#64d2ff)">✓</div>
+      <div class="card glass"><div class="icon" aria-hidden="true" style="background:linear-gradient(135deg,#32d74b,#64d2ff)">✓</div>
         <h3>Contrast-checked</h3><p>Every color is checked against the window as it looks over your desktop, not a flat background.</p></div>
-      <div class="card glass"><div class="icon" style="background:linear-gradient(135deg,#ff9f0a,#ffd60a)">↺</div>
+      <div class="card glass"><div class="icon" aria-hidden="true" style="background:linear-gradient(135deg,#ff9f0a,#ffd60a)">↺</div>
         <h3>Safe and reversible</h3><p>Validated before it's written, backed up first, and undone byte for byte on uninstall.</p></div>
     </div>
   </section>
 
   <section>
     <h2>Pick your glass.</h2>
-    <p class="sub">The same palette at four levels of transparency. In Ghostty on macOS, real Liquid Glass.</p>
+    <p class="sub">The same palette at four levels of transparency. In Ghostty on macOS 26+, real Liquid Glass.</p>
     <div class="variants">
       <figure class="shot glass"><img src="screenshots/ghostty-clear.png" alt="iglass Clear in Ghostty" loading="lazy" width="1140" height="795"><figcaption>Clear <span>50%</span></figcaption></figure>
       <figure class="shot glass"><img src="screenshots/ghostty-frosted.png" alt="iglass Frosted in Ghostty" loading="lazy" width="1140" height="795"><figcaption>Frosted <span>default</span></figcaption></figure>
@@ -271,8 +281,8 @@
       <div class="platform glass">
         <h3>Linux</h3>
         <ul>
-          <li><strong>Ghostty</strong> and <strong>kitty</strong> · blur on KDE Plasma, Hyprland, niri and GNOME 51</li>
-          <li><strong>Warp</strong> · transparency, with blur on Hyprland and niri</li>
+          <li><strong>Ghostty</strong> and <strong>kitty</strong> · blur on KDE Plasma, Hyprland, niri 26.04+ and GNOME 51+</li>
+          <li><strong>Warp</strong> · transparency, with blur on Hyprland, and on niri with a window rule</li>
           <li>Recognizes your desktop and distro: Tinted where there's no blur, the right install hints for Garuda, Arch, Ubuntu, Fedora…</li>
         </ul>
         <img src="screenshots/linux-kde-frosted.png" alt="iglass Frosted in Ghostty on Fedora KDE Plasma" loading="lazy" width="1000" height="801">
@@ -297,22 +307,23 @@
 </footer>
 
 <script>
-  // Autoplay the reel silently unless the visitor prefers reduced motion; sound is opt-in.
+  // Autoplay the reel silently, with buttons to pause it and turn the sound on. Visitors who prefer
+  // reduced motion, and browsers that refuse to autoplay, keep the video's own controls.
   const reel = document.getElementById('reel');
+  const buttons = document.getElementById('reel-buttons');
+  const pause = document.getElementById('pause');
   const sound = document.getElementById('sound');
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (still) {
-    reel.controls = true;
-    sound.hidden = true;
-  } else {
-    reel.autoplay = true;
-    reel.play().catch(() => { reel.controls = true; });
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    reel.play().then(() => { reel.controls = false; buttons.hidden = false; }).catch(() => {});
   }
+  reel.addEventListener('play', () => { pause.textContent = 'Pause'; });
+  reel.addEventListener('pause', () => { pause.textContent = 'Play'; });
+  pause.addEventListener('click', () => { if (reel.paused) reel.play(); else reel.pause(); });
   sound.addEventListener('click', () => {
     reel.muted = !reel.muted;
     if (!reel.muted) { reel.currentTime = 0; reel.play(); }
-    sound.textContent = reel.muted ? '🔈 Sound on' : '🔊 Sound off';
-    sound.setAttribute('aria-pressed', String(!reel.muted));
+    sound.innerHTML = reel.muted
+      ? '<span aria-hidden="true">🔈</span> Sound on' : '<span aria-hidden="true">🔊</span> Sound off';
   });
   for (const b of document.querySelectorAll('.copy')) {
     b.addEventListener('click', async () => {

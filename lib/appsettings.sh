@@ -36,14 +36,29 @@ prefs_value() {
   defaults read "$IGLASS_PREFS_DOMAIN" "$1" 2>/dev/null
 }
 
+APPSETTINGS_LABEL="com.github.vukkt.iglass.apply" # launchd label, followed by .ID
+
+# True while the run with this ID (TIME-PID) can still report: its launchd job exists, or the
+# iglass that runs the helper itself does. Neither survives a restart of the Mac or a Ctrl-C.
+_appsettings_run_alive() { # ID
+  launchctl list "$APPSETTINGS_LABEL.$1" >/dev/null 2>&1 || kill -0 "${1##*-}" 2>/dev/null
+}
+
 # Fold a finished helper run into state.json. Safe to call any time.
 appsettings_reconcile() {
   local result="$IGLASS_STATE_DIR/$APPSETTINGS_RESULT_FILE_NAME"
-  local pending_id pending_op id status message
+  local pending_id pending_op alive=1 id="" status message
   pending_id=$(state_get '.appSettings.pending.id')
-  [[ -n "$pending_id" && -f "$result" ]] || return 0
-  IFS=$'\t' read -r id status message <"$result" || return 0
-  [[ "$id" == "$pending_id" ]] || return 0
+  [[ -n "$pending_id" ]] || return 0
+  # Checked before the result is read: a run that ends in between has written its result.
+  _appsettings_run_alive "$pending_id" || alive=0
+  if [[ -f "$result" ]]; then
+    IFS=$'\t' read -r id status message <"$result" || id=""
+  fi
+  if [[ "$id" != "$pending_id" ]]; then
+    [[ $alive == 0 ]] || return 0
+    status=failed message="interrupted before it finished"
+  fi
   pending_op=$(state_get '.appSettings.pending.op')
   case "$pending_op:$status" in
     restore:applied)
@@ -84,7 +99,7 @@ _appsettings_run() {
   state_update '.appSettings.pending = {op: $op, id: $id}' --arg op "$op" --arg id "$id"
 
   if iterm_running; then
-    label="com.github.vukkt.iglass.apply.$id"
+    label="$APPSETTINGS_LABEL.$id"
     if ! launchctl submit -l "$label" -- /bin/bash "$helper" \
       "$IGLASS_PREFS_DOMAIN" "$plan" "$result" "$id" "$IGLASS_APPLY_TIMEOUT" \
       "$IGLASS_ITERM_PROCESS" "$label"; then

@@ -283,3 +283,83 @@ zoom_level = 110/' "$S" # Warp saved a setting into iglass's [appearance.window]
   "$IGLASS" uninstall --terminal warp
   [[ ! -e "$S" && ! -e "$T" ]] || false
 }
+
+@test "warp: what you saved between two installs survives uninstall" {
+  mkdir -p "$HOME/.warp"
+  printf '[appearance.window]\nzoom_level = 110\n' >"$S"
+  "$IGLASS" install --terminal warp
+  sed -i.bak 's/zoom_level = 110/zoom_level = 125/' "$S"
+  "$IGLASS" install --terminal warp --accent purple
+  "$IGLASS" uninstall --terminal warp
+  [[ "$(cat "$S")" == $'[appearance.window]\nzoom_level = 125' ]] || false
+  # The same for a settings file iglass created.
+  rm -rf "$HOME/.warp"
+  "$IGLASS" install --terminal warp
+  printf '\n[general]\nmine = true\n' >>"$S"
+  "$IGLASS" install --terminal warp --accent purple
+  "$IGLASS" uninstall --terminal warp
+  grep -qx 'mine = true' "$S"
+  ! grep -q 'appearance' "$S" || false
+}
+
+@test "warp: what you saved after an install that couldn't write the file survives too" {
+  mkdir -p "$HOME/.warp"
+  printf '[appearance.window]\nzoom_level = 110\n' >"$S"
+  chmod 444 "$S"
+  "$IGLASS" install --terminal warp
+  chmod 644 "$S"
+  printf '[appearance.window]\nzoom_level = 125\n' >"$S"
+  cp "$S" "$BATS_TEST_TMPDIR/original"
+  "$IGLASS" install --terminal warp
+  "$IGLASS" uninstall --terminal warp
+  cmp "$S" "$BATS_TEST_TMPDIR/original"
+}
+
+@test "warp: a multi-line setting is put back whole after you change another one" {
+  mkdir -p "$HOME/.warp"
+  printf '[appearance.themes]\nselected_system_themes = {\n  light = "light",\n  dark = "dracula",\n}\n' >"$S"
+  cp "$S" "$BATS_TEST_TMPDIR/original"
+  "$IGLASS" install --terminal warp
+  printf '\n[general]\nmine = true\n' >>"$S"
+  "$IGLASS" uninstall --terminal warp
+  cmp "$S" <(cat "$BATS_TEST_TMPDIR/original"; printf '\n[general]\nmine = true\n')
+}
+
+@test "warp: brackets in strings and comments, and CRLF line endings, never hide a table" {
+  mkdir -p "$HOME/.warp"
+  printf 'allow = ["ls \\"[a", '"'"'x{'"'"'] # [\ntext = """\n[appearance.cursor]\n"""\n\n[appearance.window]\nzoom_level = 110\n' >"$S"
+  cp "$S" "$BATS_TEST_TMPDIR/original"
+  "$IGLASS" install --terminal warp
+  [[ "$(grep -c '^\[appearance.window\]' "$S")" == 1 ]] || false
+  [[ "$(grep -c '^\[appearance.cursor\]' "$S")" == 2 ]] || false # one is text, in a string
+  "$IGLASS" uninstall --terminal warp
+  cmp "$S" "$BATS_TEST_TMPDIR/original"
+
+  printf '[appearance.window]\r\nzoom_level = 110\r\noverride_opacity = 90\r\n' >"$S"
+  cp "$S" "$BATS_TEST_TMPDIR/original"
+  "$IGLASS" install --terminal warp
+  [[ "$(grep -c '^\[appearance.window\]' "$S")" == 1 ]] || false
+  [[ "$(grep -c '^override_opacity' "$S")" == 1 ]] || false
+  "$IGLASS" uninstall --terminal warp
+  cmp "$S" "$BATS_TEST_TMPDIR/original"
+}
+
+@test "warp: a dotted theme under its own table stops the install" {
+  mkdir -p "$HOME/.warp"
+  printf '[appearance.themes]\ntheme.custom.name = "mine"\n' >"$S"
+  run "$IGLASS" install --terminal warp
+  assert_failure_
+  assert_output_has "set this in a way iglass doesn't edit: theme.custom.name"
+}
+
+@test "warp: uninstall with a read-only settings.toml says so and keeps the backup" {
+  mkdir -p "$HOME/.warp"
+  printf '[appearance.window]\nzoom_level = 110\n' >"$S"
+  cp "$S" "$BATS_TEST_TMPDIR/original"
+  "$IGLASS" install --terminal warp
+  chmod 444 "$S"
+  run "$IGLASS" uninstall --terminal warp
+  assert_output_has "Couldn't edit $S"
+  cmp "$IGLASS_STATE_DIR/backups/warp-settings-before-iglass.toml" "$BATS_TEST_TMPDIR/original"
+  chmod 644 "$S"
+}

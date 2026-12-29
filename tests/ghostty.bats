@@ -64,8 +64,8 @@ include_count() { grep -cxF "$(include_line)" "$1" || true; }
   [[ "$(include_count "$XDG/config.ghostty")" == 0 ]] || false
 }
 
-@test "a new config uses the old file name for Ghostty before 1.2.3" {
-  fake_ghostty 1.2.0
+@test "a new config uses the old file name for Ghostty before 1.3" {
+  fake_ghostty 1.2.3
   "$IGLASS" install --terminal ghostty
   [[ "$(include_count "$XDG/config")" == 1 ]] || false
 }
@@ -279,6 +279,21 @@ include_count() { grep -cxF "$(include_line)" "$1" || true; }
   assert_output_has "Included from $XDG/config.ghostty"
 }
 
+@test "status names the glass you get: none for Solid, blur for a --blur of your own" {
+  "$IGLASS" install --terminal ghostty --variant solid
+  run "$IGLASS" status
+  assert_output_has "glass opaque"
+  "$IGLASS" install --terminal ghostty --blur 30
+  run "$IGLASS" status
+  assert_output_has "glass blur"
+}
+
+@test "doctor leaves no state folder behind when iglass isn't installed" {
+  [[ ! -e "$IGLASS_STATE_DIR" ]] || rmdir "$IGLASS_STATE_DIR"
+  run "$IGLASS" doctor
+  [[ ! -e "$IGLASS_STATE_DIR" ]] || { ls -la "$IGLASS_STATE_DIR"; false; }
+}
+
 @test "doctor notices a removed include and a later config overriding iglass" {
   "$IGLASS" install --terminal ghostty
   mkdir -p "$AS"
@@ -331,4 +346,62 @@ include_count() { grep -cxF "$(include_line)" "$1" || true; }
   run ls -A "$IGLASS_STATE_DIR"
   [[ "$output" != *.ghostty.* ]] || { echo "left behind: $output"; false; }
   [[ ! -e "$HOME/.config/ghostty/config.ghostty" && ! -e "$HOME/.config/ghostty/config" ]] || false
+}
+
+@test "config.ghostty loads after config, so the include goes there when both exist" {
+  mkdir -p "$XDG"
+  printf 'font-size = 14\n' >"$XDG/config"
+  printf 'font-size = 15\n' >"$XDG/config.ghostty"
+  "$IGLASS" install --terminal ghostty
+  [[ "$(include_count "$XDG/config.ghostty")" == 1 && "$(include_count "$XDG/config")" == 0 ]] || false
+}
+
+@test "a reinstall moves the include to a config that now loads later" {
+  mkdir -p "$XDG" "$AS"
+  printf 'font-size = 14' >"$XDG/config.ghostty"
+  "$IGLASS" install --terminal ghostty
+  printf 'font-size = 15\n' >"$AS/config"
+  "$IGLASS" install --terminal ghostty
+  [[ "$(include_count "$AS/config")" == 1 ]] || false
+  cmp "$XDG/config.ghostty" <(printf 'font-size = 14')
+  "$IGLASS" uninstall --terminal ghostty
+  cmp "$AS/config" <(printf 'font-size = 15\n')
+}
+
+@test "the include stays where it is when the config that now loads later is read-only" {
+  mkdir -p "$XDG" "$AS"
+  printf 'font-size = 14\n' >"$XDG/config.ghostty"
+  "$IGLASS" install --terminal ghostty
+  printf 'font-size = 15\n' >"$AS/config"
+  chmod 444 "$AS/config"
+  run "$IGLASS" install --terminal ghostty
+  assert_output_has "Updated iglass for Ghostty"
+  [[ "$(include_count "$XDG/config.ghostty")" == 1 ]] || false
+  "$IGLASS" uninstall --terminal ghostty
+  cmp "$XDG/config.ghostty" <(printf 'font-size = 14\n')
+}
+
+@test "Ghostty before 1.3, which reads only the file named config, is asked with that name" {
+  fake_ghostty 1.2.3
+  cat >"$IGLASS_GHOSTTY_APP/Contents/MacOS/ghostty" <<'GHOSTTY'
+#!/bin/bash
+[[ "$1" == +validate-config ]] || exit 0
+! grep -rqs macos-glass "$XDG_CONFIG_HOME/ghostty/config" "$XDG_CONFIG_HOME/ghostty/themes"
+GHOSTTY
+  run "$IGLASS" install --terminal ghostty
+  assert_success_
+  assert_output_has "(blur, "
+  grep -qx 'background-blur = 24' "$XDG/themes/iglass-frosted-dark"
+}
+
+@test "--font replaces a font family set in the main config, instead of adding a fallback" {
+  "$IGLASS" install --terminal ghostty --font "Menlo-Regular 14"
+  [[ "$(grep '^font-family' "$XDG/iglass.ghostty")" == $'font-family = ""\nfont-family = "Mock Family"' ]] || false
+}
+
+@test "the summary names the glass you get: opaque for Solid, blur for an explicit radius" {
+  run "$IGLASS" install --terminal ghostty --variant solid
+  assert_output_has "for Ghostty (opaque, "
+  run "$IGLASS" install --terminal ghostty --blur 30
+  assert_output_has "for Ghostty (blur, "
 }

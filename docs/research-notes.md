@@ -2,15 +2,18 @@
 
 What we verified before writing code, and why iglass is built the way it is.
 Verified on macOS 27.0.1 with iTerm2 3.7.4 and Ghostty 1.3.1, and on Linux with Ghostty 1.3.1
-on Fedora 44 (KDE Plasma and GNOME, aarch64) and Ubuntu 24.04 (October 2026).
+on Fedora 44 (KDE Plasma and GNOME, aarch64) and Ubuntu 24.04 (October 2026). Release notes and
+packages were checked again in December 2026 (iTerm2 3.7.11, Ghostty 1.4.0, kitty 0.51.1); the
+versions CI tests every week are in [tested-with.md](tested-with.md).
 
 ## Can iTerm2 use real Liquid Glass?
 
 No, not from a theme. A pull request that added a per-profile "Blur Style → Liquid Glass" option
 ([gnachman/iTerm2#767](https://github.com/gnachman/iTerm2/pull/767)) was closed without merging.
-The maintainer's reason: hosting `NSGlassEffectView` in a terminal window forces Auto Layout,
-which breaks window resizing. iTerm2 3.7.4 contains internal glass-view code but exposes no
-setting for it (there is no `Blur Style` key in the shipped binary).
+The maintainer turned the glass down because it makes a terminal window use Auto Layout, which
+breaks resizing; the author's follow-up (#777) has only the pull request's shaders. iTerm2 3.7.4
+contains internal glass-view code but exposes no setting for it (there is no `Blur Style` key in
+the shipped binary), and the release notes through 3.7.11 (December 2026) mention none.
 
 There is a second reason not to depend on it today: on macOS 27, an `NSGlassEffectView` tinted
 with a dark, near-opaque color renders as a solid fill
@@ -120,14 +123,16 @@ which host Apple's real glass material. On macOS 27, a glass view tinted with a 
 dark color was reported to render as a solid fill in another Ghostty-based app
 ([manaflow-ai/cmux#5860](https://github.com/manaflow-ai/cmux/issues/5860)). Ghostty 1.3.1 itself
 renders correctly here at every iglass opacity, including 0.90 with a dark background
-(checked over a backdrop before shipping).
+(checked over a backdrop before shipping). Ghostty 1.4 layers the glass over the background color
+and makes focused windows as transparent as unfocused ones (its release notes); its option names
+are the same.
 
 - **Themes may set any option** (except `theme` and `config-file`), so each iglass theme
   carries its variant's opacity and glass alongside the colors.
-- **Config files** load in this order, later winning: `$XDG_CONFIG_HOME/ghostty/config.ghostty`,
-  `…/config`, then the same two names under `~/Library/Application Support/com.mitchellh.ghostty`.
-  The file name `config.ghostty` arrived in Ghostty 1.2.3. iglass adds its include to the
-  last existing file.
+- **Config files** load in this order, later winning: `$XDG_CONFIG_HOME/ghostty/config`,
+  `…/config.ghostty`, then the same two names under `~/Library/Application Support/com.mitchellh.ghostty`.
+  Ghostty reads the name `config.ghostty` from 1.3.0 on (its source at 1.2.3, 1.3.0 and 1.4.0).
+  Included files load after all of these. iglass adds its include to the last existing file.
 - **`config-file` includes** are processed after the rest of the file that names them, so the
   include overrides a `theme` set anywhere in the same file. A `?` prefix makes the include
   optional, and quoted paths with spaces work.
@@ -155,8 +160,8 @@ every week.
   out, so iglass sets them all. Only colors are read from them (`kitty/colors.py`); the macOS
   title bar color counts as one and must be set there. GNOME reports no-preference in light mode.
 - **Glass.** `background_opacity` plus `background_blur`. On macOS kitty blurs itself and the
-  value is the radius; on Linux it needs a compositor that supports it (KDE Plasma). There is no
-  Liquid Glass material. `macos_titlebar_color background` makes the title bar part of the glass.
+  value is the radius; on Linux it needs a desktop that supports it (see [Linux](#linux)). There
+  is no Liquid Glass material. `macos_titlebar_color background` makes the title bar part of the glass.
   Opacity changes need a restart unless `dynamic_background_opacity` was on at launch.
 - **Includes.** Later settings win, so `include …/iglass.conf` goes at the end of `kitty.conf`.
   An absolute path with spaces works.
@@ -213,10 +218,11 @@ on Linux.
   there is no Application Support location. The `ghostty` command reports its version on the
   first line of `ghostty --version` (distribution builds append a suffix, e.g. `1.3.1-4.fc44`).
 - **Blur depends on the desktop.** KDE Plasma's KWin blurs behind Ghostty when
-  `background-blur` is set (verified, Wayland). GNOME doesn't blur behind app windows, so the
-  background shows through sharply (verified). Clear and Frosted are contrast-checked assuming
-  blur, so on desktops other than KDE Plasma and Hyprland (which blurs translucent windows
-  itself) iglass defaults to Tinted, which is checked against pure black and white.
+  `background-blur` is set (verified, Wayland), and Hyprland blurs translucent windows itself.
+  GNOME before 51 doesn't blur behind app windows, so the background shows through sharply
+  (verified). Clear and Frosted are contrast-checked assuming blur, so where the desktop doesn't
+  blur behind the terminal, iglass defaults to Tinted, which is checked against pure black and
+  white. Which versions blur is below.
 - **niri 26.04 and GNOME 51 blur when the app asks** (checked October 2026). Both implement the
   `ext-background-effect-v1` Wayland protocol: niri from 26.04 (its release notes), GNOME from
   mutter 51.0 ("Add ext-background-effect-v1 blur support", !5071, in mutter's NEWS). Neither
@@ -239,11 +245,12 @@ on Linux.
   Warp aren't GTK apps and are blurred as before. `ghostty --version` lists the GTK runtime
   version under "GTK version".
 - **Versions:** `niri --version` prints `niri 26.04 (commit)`, `gnome-shell --version` prints
-  `GNOME Shell 51.1`, `plasmashell --version` prints `plasmashell 6.7.5`. `XDG_CURRENT_DESKTOP` is `niri` under niri and ends in `GNOME` under GNOME
-  (`ubuntu:GNOME` on Ubuntu).
+  `GNOME Shell 51.1`, `plasmashell --version` prints `plasmashell 6.7.5`.
+  `XDG_CURRENT_DESKTOP` is `niri` under niri and ends in `GNOME` under GNOME (`ubuntu:GNOME` on Ubuntu).
 - **Distributions** are recognized from `ID` and `ID_LIKE` in `/etc/os-release`: Garuda, CachyOS,
-  Manjaro and EndeavourOS all list `arch`. Ghostty is in Arch's own repositories; Debian, Ubuntu
-  and Fedora don't package it.
+  Manjaro and EndeavourOS all list `arch`. Ghostty is in the repositories of Arch, openSUSE
+  Tumbleweed and Ubuntu 26.04+ (1.3.0 there, in universe); Debian and Fedora don't package it
+  (checked December 2026).
 - **Light/dark switching works live** on both KDE Plasma (color scheme) and GNOME
   (`color-scheme` setting): Ghostty follows the desktop through `theme = light:…,dark:…`.
 - **`gtk-titlebar = false`** hides the title bar on Linux; Ghostty's validator accepts it.

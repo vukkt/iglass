@@ -110,16 +110,17 @@ parse_look_options() {
 }
 
 _validate_look_options() {
-  local variants accents
-  # Word splitting is intended: the palette lists are space-separated names.
-  # shellcheck disable=SC2207
-  variants=($(palette_query '.variantOrder | join(" ")'))
-  # shellcheck disable=SC2207
-  accents=($(palette_query '.accentOrder | join(" ")'))
+  local variants accents default_variant default_accent min_safe blur_warn
+  {
+    read -r -a variants
+    read -r -a accents
+    read -r default_variant default_accent min_safe blur_warn
+  } < <(palette_query '(.variantOrder, .accentOrder,
+    [.defaultVariant, .defaultAccent, .limits.minSafeOpacity, .limits.blurRadiusWarn]) | join(" ")')
 
   _choose_linux_variant
-  OPT_VARIANT=${OPT_VARIANT:-$(palette_query '.defaultVariant')}
-  OPT_ACCENT=${OPT_ACCENT:-$(palette_query '.defaultAccent')}
+  OPT_VARIANT=${OPT_VARIANT:-$default_variant}
+  OPT_ACCENT=${OPT_ACCENT:-$default_accent}
   _one_of "$OPT_VARIANT" "${variants[@]}" ||
     die "Unknown variant: $OPT_VARIANT" "Choose one of: ${variants[*]}"
   _one_of "$OPT_ACCENT" "${accents[@]}" ||
@@ -145,8 +146,6 @@ _validate_look_options() {
       die "--opacity must be a number from 0.05 to 1 (got $OPT_OPACITY)."
     awk -v o="$OPT_OPACITY" 'BEGIN { exit !(o >= 0.05) }' ||
       die "--opacity must be at least 0.05; lower is practically invisible."
-    local min_safe
-    min_safe=$(palette_query '.limits.minSafeOpacity')
     if awk -v o="$OPT_OPACITY" -v m="$min_safe" 'BEGIN { exit !(o < m) }'; then
       if [[ $OPT_FORCE == 1 ]]; then
         ui_warn "Opacity $OPT_OPACITY is below $min_safe; text may be hard to read on some wallpapers."
@@ -162,24 +161,19 @@ _validate_look_options() {
       die "--blur must be a whole number from 0 to 64 (got $OPT_BLUR)."
     fi
     OPT_BLUR=$((10#$OPT_BLUR))
-    if ((OPT_BLUR > $(palette_query '.limits.blurRadiusWarn'))) && [[ " $(resolve_terminals detect) " == *" iterm2 "* ]]; then
-      ui_warn "Blur above $(palette_query '.limits.blurRadiusWarn') can make iTerm2 slow on some Macs."
+    if ((OPT_BLUR > blur_warn)) && [[ " $(resolve_terminals detect) " == *" iterm2 "* ]]; then
+      ui_warn "Blur above $blur_warn can make iTerm2 slow on some Macs."
     fi
   fi
 
   OPT_FONT_SPEC=""
   if [[ "$OPT_FONT" != keep ]]; then
-    local name size=13
-    case "$OPT_FONT" in
-      sf-mono | SF-Mono | "SF Mono") name="SFMono-Regular" ;;
-      *)
-        name=$OPT_FONT
-        if [[ "$OPT_FONT" =~ ^(.+)[[:space:]]+([0-9]+(\.[0-9]+)?)$ ]]; then
-          name=${BASH_REMATCH[1]}
-          size=${BASH_REMATCH[2]}
-        fi
-        ;;
-    esac
+    local name=$OPT_FONT size=13
+    if [[ "$OPT_FONT" =~ ^(.+)[[:space:]]+([0-9]+(\.[0-9]+)?)$ ]]; then
+      name=${BASH_REMATCH[1]}
+      size=${BASH_REMATCH[2]}
+    fi
+    case "$name" in sf-mono | SF-Mono | "SF Mono") name="SFMono-Regular" ;; esac
     awk -v s="$size" 'BEGIN { exit !(s >= 6 && s <= 72) }' || die "Font size must be from 6 to 72."
     local where="Font Book › select the font › Info shows its PostScript name."
     is_linux && where="List PostScript names with: fc-list : postscriptname | sort"
@@ -207,11 +201,7 @@ _choose_linux_variant() {
   local t gap="" tip=""
   # Terminals that aren't installed are skipped here; install reports them.
   for t in $(resolve_terminals detect); do
-    case "$t" in
-      ghostty) ghostty_present || continue ;;
-      kitty) kitty_present || continue ;;
-      warp) warp_present || continue ;;
-    esac
+    terminal_present "$t" || continue
     gap=$(desktop_blur_gap "$t")
     if [[ -n "$gap" ]]; then
       tip=$(desktop_blur_tip "$t")
@@ -312,13 +302,9 @@ cmd_install() {
   fi
   local installed_count=0
   for t in $terminals; do
-    if [[ "$OPT_TERMINAL" == all ]]; then
-      case "$t" in
-        iterm2) [[ -n "$(iterm_app_path)" ]] || { ui_dim "  iTerm2 isn't installed; skipped."; continue; } ;;
-        ghostty) ghostty_present || { ui_dim "  Ghostty isn't installed; skipped."; continue; } ;;
-        kitty) kitty_present || { ui_dim "  kitty isn't installed; skipped."; continue; } ;;
-        warp) warp_present || { ui_dim "  Warp isn't installed; skipped."; continue; } ;;
-      esac
+    if [[ "$OPT_TERMINAL" == all ]] && ! terminal_present "$t"; then
+      ui_dim "  $(terminal_name "$t") isn't installed; skipped."
+      continue
     fi
     case "$t" in
       iterm2) _install_iterm2 "$opts" ;;
@@ -332,6 +318,7 @@ cmd_install() {
     die "None of the terminals iglass supports is installed." \
       "$(is_macos && printf 'Get iTerm2 from https://iterm2.com. ')$(terminal_get_hint kitty). $(terminal_get_hint ghostty). $(terminal_get_hint warp)."
   fi
+  accessibility_hints "$OPT_VARIANT" "${OPT_CONTRAST:-standard}"
 }
 
 _install_iterm2() {
@@ -349,9 +336,8 @@ _install_iterm2() {
     --arg v "$IGLASS_VERSION" --arg t "$(now_iso)" --argjson o "$opts" --arg variant "$OPT_VARIANT"
 
   selected=$OPT_VARIANT
-  [[ "$(jq -r '.custom != null' <<<"$opts")" == true ]] && selected=custom
+  [[ -n "$OPT_OPACITY$OPT_BLUR" ]] && selected=custom
   ui_ok "$([[ $first == 1 ]] && echo Installed || echo Updated) iglass for iTerm2 ($(install_summary "$opts"))."
-  accessibility_hints "$OPT_VARIANT" "${OPT_CONTRAST:-standard}"
 
   if [[ $OPT_DEFAULT == 1 ]]; then
     default_guid=$(variant_guid "$selected")
@@ -390,7 +376,6 @@ _install_ghostty() {
     ui_warn "Ghostty $v is older than $IGLASS_MIN_GHOSTTY; light/dark switching may not work."
   fi
   ghostty_install "$(ghostty_options_json "$opts")"
-  accessibility_hints "$OPT_VARIANT" "${OPT_CONTRAST:-standard}"
 }
 
 _install_kitty() {
@@ -400,7 +385,6 @@ _install_kitty() {
     ui_info "kitty has no Liquid Glass material; iglass uses kitty's own blur."
   fi
   kitty_install "$(kitty_options_json "$opts")"
-  accessibility_hints "$OPT_VARIANT" "${OPT_CONTRAST:-standard}"
 }
 
 _install_warp() {
@@ -413,7 +397,6 @@ _install_warp() {
     ui_info "Warp has no setting for its title bar; --window applies to the other terminals."
   fi
   warp_install "$(warp_options_json "$opts")"
-  accessibility_hints "$OPT_VARIANT" "${OPT_CONTRAST:-standard}"
 }
 
 cmd_export() {
@@ -471,8 +454,7 @@ cmd_preview() {
   esac
   profile_installed || die "iglass is not installed." "Run: iglass install"
   if [[ -z "$variant" ]]; then
-    variant=$(jq -r 'if .options.custom != null then "custom" else (.options.variant // "frosted") end' \
-      <<<"$(state_read)")
+    variant=$(state_get 'if .options.custom != null then "custom" else (.options.variant // "frosted") end')
   fi
   if [[ "$variant" == custom ]]; then
     jq -e --arg g "$(variant_guid custom)" '[.Profiles[].Guid] | index($g)' "$IGLASS_PROFILE_FILE" >/dev/null ||
@@ -522,21 +504,22 @@ _preview_kitty() { # VARIANT
 }
 
 cmd_list() {
-  local installed_variant="" installed_accent="" k
+  local installed_variant installed_accent k description
   # What's installed: iTerm2's on a Mac that has it, else the first of the other terminals'.
   local from='(.ghostty.options // .kitty.options // .warp.options)'
   if is_macos && profile_installed; then from='.options'; fi
   installed_variant=$(state_get "$from.variant")
   installed_accent=$(state_get "$from.accent")
   ui_title "Variants"
-  for k in $(palette_query '.variantOrder | join(" ")'); do
-    printf '  %-9s %s%s\n' "$k" "$(palette_query '.variants[$k].description' --arg k "$k")" \
-      "$([[ $k == "$installed_variant" ]] && printf ' %s(selected)%s' "$UI_DIM" "$UI_RESET")"
-  done
+  while IFS=$'\t' read -r k description; do
+    if [[ $k == "$installed_variant" ]]; then description+=" $UI_DIM(selected)$UI_RESET"; fi
+    printf '  %-9s %s\n' "$k" "$description"
+  done < <(palette_query '.variants as $v | .variantOrder[] | "\(.)\t\($v[.].description)"')
   echo
   ui_title "Accents"
   for k in $(palette_query '.accentOrder | join(" ")'); do
-    printf '  %s%s\n' "$k" "$([[ $k == "$installed_accent" ]] && printf ' %s(installed)%s' "$UI_DIM" "$UI_RESET")"
+    if [[ $k == "$installed_accent" ]]; then k+=" $UI_DIM(installed)$UI_RESET"; fi
+    printf '  %s\n' "$k"
   done
 }
 
@@ -564,54 +547,35 @@ _status_iterm2() {
   echo
 }
 
+# Ghostty, kitty or Warp: what's installed, and the user's file that uses it.
+_status_terminal() { # TERMINAL FILE_KEY FILE_LABEL MISSING_MESSAGE
+  local installed file glass=""
+  ui_title "$(terminal_name "$1")"
+  installed=$(state_get ".$1.installedAt")
+  if [[ -n "$installed" ]]; then
+    ui_ok "Installed $installed"
+    if [[ "$1" == ghostty ]]; then glass="glass $(ghostty_glass_label "$(state_get '.ghostty.options')") · "; fi
+    state_read | jq -r --arg t "$1" --arg glass "$glass" '.[$t].options // {} |
+      "  variant \(if .custom then "custom (\(.custom.base))" else .variant end) · accent \(.accent) · contrast \(.contrast) · appearance \(.appearance // "auto")",
+      "  \($glass)cursor \(.cursor) · font \(.fontFamily // "your own")"'
+    file=$(state_get ".$1.$2")
+    if [[ -n "$file" ]]; then
+      ui_dim "  $3 $file"
+    else
+      ui_warn "$4; see: iglass doctor"
+    fi
+  else
+    ui_info "Not installed."
+  fi
+  echo
+}
+
 cmd_status() {
   ui_title "iglass $IGLASS_VERSION"
   if is_macos; then _status_iterm2; fi
-  ui_title "Ghostty"
-  if [[ -n "$(state_get '.ghostty.installedAt')" ]]; then
-    ui_ok "Installed $(state_get '.ghostty.installedAt')"
-    state_read | jq -r '.ghostty.options // {} |
-      "  variant \(if .custom then "custom (\(.custom.base))" else .variant end) · accent \(.accent) · contrast \(.contrast) · appearance \(.appearance // "auto")",
-      "  glass \(if .glass == "native" then "real Liquid Glass" else "blur" end) · cursor \(.cursor) · font \(.fontFamily // "your own")"'
-    if [[ -n "$(state_get '.ghostty.config')" ]]; then
-      ui_dim "  included from $(state_get '.ghostty.config')"
-    else
-      ui_warn "Not included from your Ghostty config yet; see: iglass doctor"
-    fi
-  else
-    ui_info "Not installed."
-  fi
-  echo
-  ui_title "kitty"
-  if [[ -n "$(state_get '.kitty.installedAt')" ]]; then
-    ui_ok "Installed $(state_get '.kitty.installedAt')"
-    state_read | jq -r '.kitty.options // {} |
-      "  variant \(if .custom then "custom (\(.custom.base))" else .variant end) · accent \(.accent) · contrast \(.contrast) · appearance \(.appearance // "auto")",
-      "  cursor \(.cursor) · font \(.fontFamily // "your own")"'
-    if [[ -n "$(state_get '.kitty.config')" ]]; then
-      ui_dim "  included from $(state_get '.kitty.config')"
-    else
-      ui_warn "Not included from your kitty config yet; see: iglass doctor"
-    fi
-  else
-    ui_info "Not installed."
-  fi
-  echo
-  ui_title "Warp"
-  if [[ -n "$(state_get '.warp.installedAt')" ]]; then
-    ui_ok "Installed $(state_get '.warp.installedAt')"
-    state_read | jq -r '.warp.options // {} |
-      "  variant \(if .custom then "custom (\(.custom.base))" else .variant end) · accent \(.accent) · contrast \(.contrast) · appearance \(.appearance // "auto")",
-      "  cursor \(.cursor) · font \(.fontFamily // "your own")"'
-    if [[ -n "$(state_get '.warp.settings')" ]]; then
-      ui_dim "  settings in $(state_get '.warp.settings')"
-    else
-      ui_warn "Warp's settings.toml wasn't changed yet; see: iglass doctor"
-    fi
-  else
-    ui_info "Not installed."
-  fi
-  echo
+  _status_terminal ghostty config "included from" "Not included from your Ghostty config yet"
+  _status_terminal kitty config "included from" "Not included from your kitty config yet"
+  _status_terminal warp settings "settings in" "Warp's settings.toml wasn't changed yet"
   # Versions of what's installed, e.g. "iTerm2 3.7.4 · kitty 0.49.2 · macOS 27.0.1".
   local versions="" v
   v=$(iterm_version); [[ -n "$v" ]] && versions+="iTerm2 $v · "
@@ -632,17 +596,11 @@ cmd_uninstall() {
     esac
   done
   _validate_terminal_option
-  local terminals
+  local terminals t
   terminals=$(resolve_terminals all)
-  if [[ " $terminals " == *" ghostty "* ]]; then
-    ghostty_uninstall
-  fi
-  if [[ " $terminals " == *" kitty "* ]]; then
-    kitty_uninstall
-  fi
-  if [[ " $terminals " == *" warp "* ]]; then
-    warp_uninstall
-  fi
+  for t in ghostty kitty warp; do
+    if [[ " $terminals " == *" $t "* ]]; then "${t}_uninstall"; fi
+  done
   [[ " $terminals " == *" iterm2 "* ]] || return 0
 
   if [[ -f "$IGLASS_PROFILE_FILE" ]]; then

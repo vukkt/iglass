@@ -141,7 +141,7 @@ EOF
 @test "linux: Ghostty's version comes from ghostty --version" {
   use_linux 1.2.0
   "$IGLASS" install
-  [[ "$(include_count "$XDG/config")" == 1 ]] || false # file name used before Ghostty 1.2.3
+  [[ "$(include_count "$XDG/config")" == 1 ]] || false # file name used before Ghostty 1.3
   run "$IGLASS" status
   assert_output_has "Ghostty 1.2.0 · Fedora Linux 43"
 }

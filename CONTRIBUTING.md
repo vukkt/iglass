@@ -12,7 +12,7 @@ make check
 ```
 
 `make check` runs shellcheck, verifies generated files are current, then runs the palette
-tests (Python standard library) and the bats suite. Tests are sandboxed: they use temporary
+tests (Python standard library) and the bats suite, several files at a time. Tests are sandboxed: they use temporary
 folders, a scratch preferences file and stand-ins for iTerm2, so they never touch your setup.
 
 Every test runs with a sandboxed `HOME`, so nothing can reach your real configuration.

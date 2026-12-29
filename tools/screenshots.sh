@@ -46,9 +46,9 @@ margin=60
 work=$(mktemp -d)
 backdrop_window=""
 cleanup() {
-  [[ -n "$kitty_pid" ]] && kill "$kitty_pid" 2>/dev/null
-  [[ -n "$warp_pid" ]] && kill "$warp_pid" 2>/dev/null
-
+  # || true: one that already quit must not stop the rest of the cleanup (set -e).
+  [[ -z "$kitty_pid" ]] || kill "$kitty_pid" 2>/dev/null || true
+  [[ -z "$warp_pid" ]] || kill "$warp_pid" 2>/dev/null || true
   if [[ -n "$backdrop_window" ]]; then
     osascript -e "tell application id \"com.googlecode.iterm2\" to close (window id $backdrop_window)" \
       >/dev/null 2>&1 || true

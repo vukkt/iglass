@@ -160,6 +160,16 @@ os_release() { # ID ID_LIKE NAME
   assert_output_has "Updated iglass for kitty (blur, "
 }
 
+@test "os-release values in single quotes are read too" {
+  fake_kitty
+  printf "NAME='Some Linux'\nVERSION_ID='7'\nID='some'\nID_LIKE='arch'\n" >"$IGLASS_OS_RELEASE"
+  run "$IGLASS" doctor
+  assert_output_has "Some Linux 7"
+  export IGLASS_KITTY_BIN="$SANDBOX/no-kitty"
+  run "$IGLASS" install --terminal kitty
+  assert_output_has "sudo pacman -S kitty"
+}
+
 @test "Garuda and other Arch-based systems are told to use pacman" {
   os_release garuda arch "Garuda Linux"
   export XDG_CURRENT_DESKTOP=KDE

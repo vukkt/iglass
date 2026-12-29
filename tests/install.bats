@@ -92,6 +92,25 @@ teardown() {
   [[ "$output" != *"Reduce transparency"* && "$output" != *"Increase contrast"* ]] || false
 }
 
+@test "install --terminal all gives the accessibility hints once" {
+  fake_ghostty
+  fake_kitty
+  defaults write "$IGLASS_A11Y_DOMAIN" reduceTransparency -bool true
+  run "$IGLASS" install --terminal all
+  assert_success_
+  [[ "$(grep -c "Reduce transparency" <<<"$output")" == 1 ]] || false
+}
+
+@test "a damaged state file counts as empty" {
+  "$IGLASS" install
+  printf '{"options":' >"$(state_file)"
+  run "$IGLASS" status
+  assert_success_
+  [[ "$output" != *"parse error"* ]] || false
+  "$IGLASS" install --accent pink
+  [[ "$(jq -r .options.accent "$(state_file)")" == pink ]] || false
+}
+
 @test "status reflects what is installed" {
   run "$IGLASS" status
   assert_success_

@@ -42,28 +42,32 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_ENV_HINTS: "1"
     steps:
+      # The release's tag, or main when started by hand or by Autopilot, so that a formula fixed on
+      # main after the release is the one that's used.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.TAG }}
           persist-credentials: false
 
       - name: Check the tag is this version
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release tag: $TAG"; exit 1; }
           version=${TAG#v}
-          grep -qx "IGLASS_VERSION=\"$version\"" bin/iglass ||
+          url="https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$TAG.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/iglass.tar.gz" "$url"
+          tar -xOzf "$RUNNER_TEMP/iglass.tar.gz" "iglass-$version/bin/iglass" |
+            grep -x "IGLASS_VERSION=\"$version\"" ||
             { echo "::error::bin/iglass at $TAG is not version $version"; exit 1; }
           echo "VERSION=$version" >>"$GITHUB_ENV"
+          echo "URL=$url" >>"$GITHUB_ENV"
 
       - name: Fill in the formula
         run: |
-          url="https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$TAG.tar.gz"
-          sha=$(curl -fsSL --retry 3 "$url" | shasum -a 256 | cut -d' ' -f1)
-          sed -e "s|^  url \".*\"$|  url \"$url\"|" -e "s|^  sha256 \".*\"$|  sha256 \"$sha\"|" \
+          sha=$(shasum -a 256 "$RUNNER_TEMP/iglass.tar.gz" | cut -d' ' -f1)
+          sed -e "s|^  url \".*\"$|  url \"$URL\"|" -e "s|^  sha256 \".*\"$|  sha256 \"$sha\"|" \
             packaging/homebrew/iglass.rb >"$RUNNER_TEMP/iglass.rb"
-          grep -qxF "  url \"$url\"" "$RUNNER_TEMP/iglass.rb"
+          grep -qxF "  url \"$URL\"" "$RUNNER_TEMP/iglass.rb"
           grep -qxF "  sha256 \"$sha\"" "$RUNNER_TEMP/iglass.rb"
-          echo "iglass $VERSION: $url, sha256 $sha"
+          echo "iglass $VERSION: $URL, sha256 $sha"
 
       - name: Check it with brew audit, install and test
         run: |

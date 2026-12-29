@@ -17,7 +17,7 @@ profile_build() {
 # relies on) and has the shape of a Dynamic Profiles document. A single unreadable file in the
 # folder stops iTerm2 from loading every dynamic profile, so nothing unvalidated is written.
 profile_valid() {
-  plutil -convert xml1 -o /dev/null -- "$1" >/dev/null 2>&1 || return 1
+  plist_readable "$1" || return 1
   jq -e '
     (.Profiles | type == "array" and length > 0)
     and all(.Profiles[]; (.Name | type == "string") and (.Guid | type == "string"))
@@ -53,9 +53,9 @@ profile_write() {
 
 # profile_is_ours FILE — true when FILE is a profiles document containing iglass GUIDs.
 profile_is_ours() {
-  local guids
-  guids=$(palette_query '[.variants[].guid, .custom.guid]' -c)
-  jq -e --argjson g "$guids" '[.Profiles[]?.Guid] | any(. as $x | $g | index($x))' "$1" >/dev/null 2>&1
+  jq -e --slurpfile p "$IGLASS_PALETTE" '
+    [$p[0] | .variants[].guid, .custom.guid] as $ours
+    | any(.Profiles[]?.Guid; IN($ours[]))' "$1" >/dev/null 2>&1
 }
 
 profile_installed() {
@@ -64,17 +64,9 @@ profile_installed() {
 
 # variant_profile_name VARIANT — the iTerm2 profile name for a variant, or for "custom".
 variant_profile_name() {
-  if [[ "$1" == custom ]]; then
-    palette_query '.custom.name'
-  else
-    palette_query '.variants[$v].name // empty' --arg v "$1"
-  fi
+  palette_query '(if $v == "custom" then .custom else .variants[$v] end).name // empty' --arg v "$1"
 }
 
 variant_guid() {
-  if [[ "$1" == custom ]]; then
-    palette_query '.custom.guid'
-  else
-    palette_query '.variants[$v].guid // empty' --arg v "$1"
-  fi
+  palette_query '(if $v == "custom" then .custom else .variants[$v] end).guid // empty' --arg v "$1"
 }

@@ -160,7 +160,33 @@ setup() {
   # Simulate a helper that hasn't reported back yet.
   mkdir -p "$IGLASS_STATE_DIR"
   printf '{"appSettings":{"pending":{"op":"apply","id":"still-running"}}}' >"$(state_file)"
+  : >"$MOCK_DIR/job.com.github.vukkt.iglass.apply.still-running"
   run "$IGLASS" install --app-settings --yes
   assert_failure_
   assert_output_has "has not finished yet"
+}
+
+@test "a change that was interrupted doesn't block the next one" {
+  # Its launchd job is gone (a restart) and so is the iglass that started it: no result will come.
+  local gone
+  gone=$(bash -c 'echo $$')
+  mkdir -p "$IGLASS_STATE_DIR"
+  printf '{"appSettings":{"pending":{"op":"apply","id":"20261201120000-%s"}}}' "$gone" >"$(state_file)"
+  run "$IGLASS" status
+  assert_output_has "App-wide settings failed: interrupted before it finished"
+  [[ "$output" != *"waiting for iTerm2"* ]] || false
+  run "$IGLASS" install --app-settings
+  assert_success_
+  [[ "$(pref TabStyleWithAutomaticOption)" == 4 ]] || false
+}
+
+@test "an interrupted restore keeps the originals so it can be retried" {
+  "$IGLASS" install --app-settings
+  local gone
+  gone=$(bash -c 'echo $$')
+  jq --arg id "20261201120000-$gone" '.appSettings.pending = {op: "restore", id: $id}' "$(state_file)" >"$SANDBOX/s.json"
+  mv "$SANDBOX/s.json" "$(state_file)"
+  run "$IGLASS" uninstall --restore-app-settings
+  assert_success_
+  [[ "$(pref TabStyleWithAutomaticOption)" == 1 ]] || false
 }

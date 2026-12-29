@@ -3,6 +3,40 @@
 All notable changes to iglass. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.7.2] - 2026-12-29
+
+### Fixed
+- **Warp: uninstall could undo your own settings.** If you changed Warp's settings between two
+  installs, or first installed while `settings.toml` was read-only, `iglass uninstall` could put
+  back an outdated copy, or delete the file. It now restores your original only when nothing else
+  changed since, and otherwise takes out just iglass's settings.
+- Warp: values that span several lines are put back whole; tables are recognized in files with
+  Windows line endings, or with brackets in strings and comments, so they're no longer added twice.
+- **Ghostty: iglass uses the config file Ghostty loads last.** With both `config` and
+  `config.ghostty` it picked the wrong one, and for Ghostty 1.2.3 it created `config.ghostty`,
+  which only Ghostty 1.3 and later read. Reinstalling moves the include to the right file.
+- Ghostty: `--font` replaces the font from your config instead of only adding a fallback, and
+  `install` and `status` no longer say "real Liquid Glass" for Solid or a `--blur` of your own.
+- kitty: the title bar is part of the glass on Wayland desktops too, as intended; if kitty's
+  config folder changes, iglass moves there; and a theme file of yours is restored even when an
+  older copy was in the backups.
+- A config file reached through several symlinks keeps all of them, and uninstall leaves a
+  read-only config alone and says so.
+- iTerm2: an app-wide settings change that was interrupted no longer blocks every later one with
+  "has not finished yet".
+- `--font "sf-mono 14"` was rejected, although `sf-mono` worked.
+- The install script: a relative `--prefix` works; a shared prefix is readable by other users;
+  `--uninstall` leaves an `iglass` installed another way (such as Homebrew's) alone; bash users on
+  macOS are pointed to `.bash_profile`.
+- iglass runs with `CDPATH` set, `iglass help` works without jq, and `iglass doctor` doesn't leave
+  an empty folder behind.
+
+### Changed
+- `install`, `list` and `doctor` start far fewer processes, and `install --terminal all` gives its
+  accessibility hints once instead of for each terminal.
+- The website is easier to read over its background, its video can be paused, and it and the docs
+  give the versions of macOS, niri, GNOME and Ghostty that the glass needs.
+
 ## [1.7.1] - 2026-11-15
 
 ### Fixed
@@ -211,6 +245,7 @@ First release.
 - Hints for macOS Reduce Transparency and Increase Contrast.
 - `install.sh`, Homebrew formula, prebuilt `themes/` for use without the CLI.
 
+[1.7.2]: https://github.com/vukkt/iglass/releases/tag/v1.7.2
 [1.7.1]: https://github.com/vukkt/iglass/releases/tag/v1.7.1
 [1.7.0]: https://github.com/vukkt/iglass/releases/tag/v1.7.0
 [1.6.1]: https://github.com/vukkt/iglass/releases/tag/v1.6.1
