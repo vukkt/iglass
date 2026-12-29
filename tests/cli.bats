@@ -82,6 +82,14 @@ setup() { setup_sandbox; }
   [[ "$(grep -v '^[^:]*/lib/temp.sh:' <<<"$output")" == "" ]] || { echo "$output"; false; }
 }
 
+@test "runs from a relative path with CDPATH set" {
+  mkdir -p "$SANDBOX/other/bin"
+  cd "$REPO_ROOT"
+  CDPATH="$SANDBOX/other" run bin/iglass --version
+  assert_success_
+  [[ "$output" == iglass\ * ]] || false
+}
+
 @test "unknown command fails with a hint" {
   run "$IGLASS" frobnicate
   assert_failure_
@@ -174,6 +182,12 @@ setup() { setup_sandbox; }
   assert_success_
   run jq -r '.Profiles[0]."Normal Font"' "$(profile_file)"
   [[ "$output" == "Menlo-Regular 13" ]] || false
+}
+
+@test "--font sf-mono takes a size too" {
+  run "$IGLASS" export --font "sf-mono 14"
+  assert_success_
+  [[ "$(jq -r '.Profiles[0]."Normal Font"' <<<"$output")" == "SFMono-Regular 14" ]] || false
 }
 
 @test "--font rejects missing fonts with a helpful message" {

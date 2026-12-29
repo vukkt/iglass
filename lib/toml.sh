@@ -8,22 +8,43 @@
 # `window.override_opacity` under [appearance], or an inline table) are never edited:
 # toml_layout_problem finds them, so iglass doesn't write a second, conflicting copy.
 
-# The awk function every pass shares. For each line, parse() sets `kind` (header, key, cont for
+# The awk functions every pass shares, run with LC_ALL=C so a byte that isn't UTF-8 passes
+# through untouched. For each line, parse() sets `kind` (header, key, cont for
 # the rest of a multi-line value: a string, an array, or an inline table, which TOML 1.1 lets
 # span lines), `table` (the table in effect) and `key`.
 TOML_AWK_PARSE='
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function unquote(s) { gsub(/["'"'"']/, "", s); return s }
-function count(s, pat,   n) { n = 0; while (match(s, pat)) { n++; s = substr(s, RSTART + RLENGTH) } return n }
-function parse(l,   v, h, arr) {
-  if (in_ml != "") {                       # inside a multi-line string
-    kind = "cont"
-    if (count(l, in_ml) % 2 == 1) in_ml = ""
-    return
+function scan(s,   c, i) {                 # follow open strings and brackets through s
+  while (s != "") {
+    if (in_ml != "") {                     # inside a multi-line string
+      if (in_ml == "\"\"\"") gsub(/\\./, "", s)
+      i = index(s, in_ml)
+      if (!i) return
+      s = substr(s, i + 3)
+      in_ml = ""
+    }
+    if (!match(s, /[]["\047#{}]/)) return
+    s = substr(s, RSTART)
+    c = substr(s, 1, 1)
+    if (substr(s, 1, 3) == "\"\"\"" || substr(s, 1, 3) == "\047\047\047") {
+      in_ml = substr(s, 1, 3)
+      s = substr(s, 4)
+    } else if (c == "\"" || c == "\047") { # a string: skip it whole
+      if (!match(s, c == "\"" ? "^\"([^\"\\\\]|\\\\.)*\"" : "^\047[^\047]*\047")) return
+      s = substr(s, RLENGTH + 1)
+    } else if (c == "#") return            # a comment
+    else {
+      depth += (c == "[" || c == "{") ? 1 : -1
+      s = substr(s, 2)
+    }
   }
-  if (depth > 0) {                         # inside a multi-line array or inline table
+}
+function parse(l,   v, h, arr) {
+  sub(/\r$/, "", l)                        # CRLF files
+  if (in_ml != "" || depth > 0) {
     kind = "cont"
-    depth += count(l, "[[{]") - count(l, "[]}]")
+    scan(l)
     return
   }
   if (l ~ /^[ \t]*\[/) {
@@ -48,9 +69,7 @@ function parse(l,   v, h, arr) {
     key = unquote(key)
     v = l
     sub(/^[^=]*=[ \t]*/, "", v)
-    if (count(v, "\"\"\"") % 2 == 1) in_ml = "\"\"\""
-    else if (count(v, "'"'''"'") % 2 == 1) in_ml = "'"'''"'"
-    else if (v ~ /^[[{]/) depth = count(v, "[[{]") - count(v, "[]}]")
+    scan(v)
     return
   }
   kind = "other"
@@ -58,49 +77,57 @@ function parse(l,   v, h, arr) {
 '
 
 # toml_layout_problem FILE TABLE… — print the first line that sets something in one of these
-# tables from outside it (a dotted key or an inline table), or nothing.
+# tables in another way than `key = value` under its header (a dotted key or an inline table).
 toml_layout_problem() {
   local file=$1
   shift
   [[ -f "$file" ]] || return 0
-  awk -v tables="$*" "$TOML_AWK_PARSE"'
+  LC_ALL=C awk -v tables="$*" "$TOML_AWK_PARSE"'
     BEGIN { n = split(tables, t, " ") }
     {
       parse($0)
       if (kind != "key") next
       full = (table == "" ? key : table "." key)
       for (i = 1; i <= n; i++)
-        if (table != t[i] && (full == t[i] || index(full, t[i] ".") == 1 || index(t[i], full ".") == 1)) {
+        if ((table != t[i] || key ~ /\./) && (full == t[i] || index(full, t[i] ".") == 1 || index(t[i], full ".") == 1)) {
           print $0
           exit
         }
     }' "$file"
 }
 
-# toml_get FILE TABLE KEY — print the line that sets KEY in TABLE, or nothing.
+# toml_get FILE TABLE KEY — print the line that sets KEY in TABLE (and the rest of a multi-line
+# value), or nothing.
 toml_get() {
   [[ -f "$1" ]] || return 0
-  awk -v want_table="$2" -v want_key="$3" "$TOML_AWK_PARSE"'
-    { parse($0); if (kind == "key" && table == want_table && key == want_key) { print $0; exit } }' "$1"
+  LC_ALL=C awk -v want_table="$2" -v want_key="$3" "$TOML_AWK_PARSE"'
+    {
+      parse($0)
+      if (found && kind != "cont") exit
+      if (kind == "key" && table == want_table && key == want_key) found = 1
+      if (found) print $0
+    }' "$1"
 }
 
 # toml_edit FILE OUT EDITS — write FILE, with the edits applied, to OUT. FILE may be missing.
 # EDITS is a file of tab-separated lines:
 #   set    TABLE KEY LINE   replace the line that sets KEY (and the rest of a multi-line value),
-#                           or add LINE at the end of TABLE, or add TABLE at the end of the file
+#                           or add LINE at the end of TABLE, or add TABLE at the end of the file.
+#                           In LINE, the character \036 stands for a line break
 #   unset  TABLE KEY        remove the line that sets KEY
 #   drop   TABLE            remove TABLE's header, and the blank line before it, when nothing
 #                           but blank lines is left in it (for tables iglass added)
 toml_edit() {
   local src=$1
   [[ -f "$src" ]] || src=/dev/null
-  awk -v edits="$3" "$TOML_AWK_PARSE"'
+  LC_ALL=C awk -v edits="$3" "$TOML_AWK_PARSE"'
     BEGIN {
       while ((getline e < edits) > 0) {
         ne++
         split(e, f, "\t")
         op[ne] = f[1]; et[ne] = f[2]; ek[ne] = f[3]
         el[ne] = substr(e, length(f[1] f[2] f[3]) + 4)
+        gsub(/\036/, "\n", el[ne])
       }
     }
     {
@@ -142,11 +169,12 @@ toml_edit() {
         if (j in after) continue
         empty = 1
         for (m = j + 1; m <= n && kd[m] != "header"; m++)
-          if (!(m in gone) && line[m] !~ /^[ \t]*$/) { empty = 0; break }
+          if ((m in after) || (!(m in gone) && line[m] !~ /^[ \t\r]*$/)) { empty = 0; break }
         if (!empty) continue
         gone[j] = 1
-        for (m = j + 1; m <= n && kd[m] != "header"; m++) gone[m] = 1
-        if (j > 1 && line[j - 1] ~ /^[ \t]*$/ && !((j - 1) in gone)) gone[j - 1] = 1
+        # At the top of the file, the blank line that goes is the one after the table.
+        if (j == 1) { for (j = 2; j < n && (j in gone); j++); j++ }
+        if (line[j - 1] ~ /^[ \t\r]*$/) gone[j - 1] = 1
       }
       out = ""
       for (i = 1; i <= n; i++) {
@@ -154,7 +182,7 @@ toml_edit() {
         if (i in after) out = out after[i]
       }
       for (i = 1; i <= nt; i++) {
-        if (out != "" && out !~ /\n\n$/) out = out "\n"
+        if (out != "") out = out "\n"      # "drop" removes this blank line again
         out = out "[" tname[i] "]\n" tbody[tname[i]]
       }
       printf "%s", out

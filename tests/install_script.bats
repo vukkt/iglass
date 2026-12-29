@@ -43,6 +43,35 @@ setup() {
   [[ ! -e "$PREFIX/bin/iglass" && ! -e "$PREFIX/share/iglass" ]] || false
 }
 
+@test "a relative --prefix works, with or without a final slash, also with CDPATH set" {
+  mkdir -p "$SANDBOX/work" "$SANDBOX/other/iglass-src"
+  cd "$SANDBOX/work"
+  cp -R "$REPO_ROOT/bin" "$REPO_ROOT/lib" "$REPO_ROOT/data" "$REPO_ROOT/completions" "$REPO_ROOT/install.sh" .
+  mkdir iglass-src
+  mv bin lib data completions install.sh iglass-src/
+  CDPATH="$SANDBOX/other" run bash iglass-src/install.sh --local --prefix pre/
+  assert_success_
+  run pre/bin/iglass --version
+  assert_success_
+  [[ -e pre/share/zsh/site-functions/_iglass ]] || false
+  run bash iglass-src/install.sh --uninstall --prefix pre
+  assert_success_
+  [[ ! -L pre/bin/iglass && ! -L pre/share/zsh/site-functions/_iglass ]] || false
+}
+
+@test "other users can read an install in a shared prefix" {
+  (umask 022 && "$REPO_ROOT/install.sh" --local --prefix "$PREFIX")
+  [[ "$(ls -ld "$PREFIX/share/iglass")" == drwxr-xr-x* ]] || false
+}
+
+@test "--uninstall leaves another iglass's link in bin alone" {
+  "$REPO_ROOT/install.sh" --local --prefix "$PREFIX"
+  ln -sfn "$REPO_ROOT/bin/iglass" "$PREFIX/bin/iglass"
+  run "$REPO_ROOT/install.sh" --uninstall --prefix "$PREFIX"
+  assert_success_
+  [[ -L "$PREFIX/bin/iglass" && ! -e "$PREFIX/share/iglass" ]] || false
+}
+
 @test "links tab completion for bash, zsh and fish, and removes it again" {
   run "$REPO_ROOT/install.sh" --local --prefix "$PREFIX"
   assert_success_

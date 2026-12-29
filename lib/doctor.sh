@@ -2,37 +2,32 @@
 # `iglass doctor`: read-only health checks. Exits 1 when something needs fixing.
 
 cmd_doctor() {
-  local problems=0
+  local problems=0 t any=0
   ui_title "iglass doctor"
   if is_linux; then
     local desktop
     desktop=$(desktop_description)
     ui_ok "$(os_description)${desktop:+ · $desktop}"
-    accessibility_hints "$(state_get '(.ghostty.options // .kitty.options // .warp.options).variant')" \
-      "$(state_get '(.ghostty.options // .kitty.options // .warp.options).contrast')"
-    local any=0
-    if ghostty_present || [[ -n "$(state_get '.ghostty.installedAt')" ]]; then
-      any=1
-      _doctor_ghostty || problems=$((problems + $?))
-    fi
-    if kitty_present || [[ -n "$(state_get '.kitty.installedAt')" ]]; then
-      any=1
-      _doctor_kitty || problems=$((problems + $?))
-    fi
-    if warp_present || [[ -n "$(state_get '.warp.installedAt')" ]]; then
-      any=1
-      _doctor_warp || problems=$((problems + $?))
-    fi
-    if [[ $any == 0 ]]; then
-      echo
-      ui_fail "None of Ghostty, kitty and Warp is installed. On Linux iglass works with all three."
-      ui_dim "  $(terminal_get_hint kitty)"
-      ui_dim "  $(terminal_get_hint ghostty)"
-      ui_dim "  $(terminal_get_hint warp)"
-      problems=1
-    fi
   else
     _doctor_macos || problems=$?
+  fi
+  accessibility_hints "$(state_get '(.options // .ghostty.options // .kitty.options // .warp.options).variant')" \
+    "$(state_get '(.options // .ghostty.options // .kitty.options // .warp.options).contrast')"
+  for t in ghostty kitty warp; do
+    if terminal_present "$t" || [[ -n "$(state_get ".$t.installedAt")" ]]; then
+      any=1
+      "_doctor_$t" || problems=$((problems + $?))
+    fi
+  done
+  if is_macos; then
+    _doctor_appsettings || problems=$((problems + $?))
+  elif [[ $any == 0 ]]; then
+    echo
+    ui_fail "None of Ghostty, kitty and Warp is installed. On Linux iglass works with all three."
+    ui_dim "  $(terminal_get_hint kitty)"
+    ui_dim "  $(terminal_get_hint ghostty)"
+    ui_dim "  $(terminal_get_hint warp)"
+    problems=1
   fi
   echo
   if [[ $problems == 0 ]]; then
@@ -43,10 +38,9 @@ cmd_doctor() {
   return 1
 }
 
-# macOS checks: the system, then each terminal that is installed or has iglass files. Returns
-# the number of problems found.
+# The macOS version and iTerm2. Returns the number of problems found.
 _doctor_macos() {
-  local problems=0 v status
+  local problems=0 v
 
   v=$(macos_version)
   if [[ -z "$v" ]]; then
@@ -60,31 +54,22 @@ _doctor_macos() {
 
   # iTerm2 is one of four terminals: a Mac with only Ghostty, kitty or Warp is a healthy setup,
   # so iTerm2 is checked when it's installed, has iglass files, or no other terminal is there.
-  if [[ -n "$(iterm_app_path)" ]] || profile_installed ||
+  if terminal_present iterm2 || profile_installed ||
     ! { ghostty_present || kitty_present || warp_present; }; then
     _doctor_iterm2 || problems=$((problems + $?))
   fi
+  return $problems
+}
 
-  accessibility_hints "$(state_get '(.options // .ghostty.options // .kitty.options // .warp.options).variant')" \
-    "$(state_get '(.options // .ghostty.options // .kitty.options // .warp.options).contrast')"
-
-  if ghostty_present || [[ -n "$(state_get '.ghostty.installedAt')" ]]; then
-    _doctor_ghostty || problems=$((problems + $?))
-  fi
-  if kitty_present || [[ -n "$(state_get '.kitty.installedAt')" ]]; then
-    _doctor_kitty || problems=$((problems + $?))
-  fi
-  if warp_present || [[ -n "$(state_get '.warp.installedAt')" ]]; then
-    _doctor_warp || problems=$((problems + $?))
-  fi
-
-  status=$(appsettings_status)
-  case "$status" in
+# The last change to iTerm2's app-wide settings. Returns the number of problems found.
+_doctor_appsettings() {
+  local problems=0
+  case "$(appsettings_status)" in
     applied) ui_ok "App-wide settings applied" ;;
     aborted) ui_warn "Last app-wide settings change was cancelled (iTerm2 didn't quit). Run iglass install --app-settings to retry." ;;
     failed)
       ui_fail "Last app-wide settings change failed: $(state_get '.appSettings.lastError')"
-      problems=$((problems + 1))
+      problems=1
       ;;
   esac
   if [[ -n "$(state_get '.appSettings.pending.id')" ]]; then
@@ -215,7 +200,7 @@ _doctor_ghostty() {
   else
     while IFS= read -r f; do [[ -e "$f" ]] && last=$f; done < <(ghostty_config_candidates)
     if [[ "$last" != "$target" ]]; then
-      ui_warn "$last loads after $target, so its settings can override iglass."
+      ui_warn "$last loads after $target, so files it includes can override iglass. Run: iglass install --terminal ghostty"
     else
       ui_ok "Included from $target"
     fi

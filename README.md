@@ -138,7 +138,7 @@ material, so on Linux the glass is transparency plus blur, and blur depends on y
 | KDE Plasma 6.7+ | ✓ (kitty 0.46.2+) | Ghostty 1.4+ | — | ✓ |
 | KDE Plasma before 6.7 | ✓ | Ghostty before 1.4 | — | ✓ |
 | Hyprland | ✓ (Hyprland's own blur) | ✓ (with GTK 4.24+: Ghostty 1.4+) | ✓ (Hyprland's own blur) | If the desktop reports it |
-| niri 26.04+ | ✓ (kitty 0.46.2+) | Ghostty 1.4+, or now with a niri window rule | With a niri window rule | If the desktop reports it |
+| niri 26.04+ | ✓ (kitty 0.46.2+) | Ghostty 1.4+, or earlier with a niri window rule | With a niri window rule | If the desktop reports it |
 | GNOME 51+ | ✓ (kitty 0.46.2+) | Ghostty 1.4+ | — | ✓ |
 | GNOME 50 and earlier, others | — | — | — | ✓ on GNOME; elsewhere if the desktop reports it |
 
@@ -147,7 +147,7 @@ versions matter: KDE Plasma 6.7 and Ghostty 1.4 both switched over. iglass recog
 desktop, its version and the terminal's version. Where it blurs, the default is **Frosted**. Clear
 and Frosted rely on blur to keep text readable, so where it doesn't, iglass installs **Tinted**,
 which is checked against pure black and white, and tells you why. On niri it also prints the
-window rule that adds blur behind a terminal that doesn't ask for it yet. You can still choose
+window rule that adds blur behind a terminal that doesn't ask for it. You can still choose
 any variant with `--variant`.
 
 iglass also recognizes your distribution: Arch-based ones (Arch, Garuda, CachyOS, Manjaro,
@@ -172,8 +172,8 @@ iglass install
 **Requirements**
 - **macOS:** macOS 15 or later, and [iTerm2](https://iterm2.com) 3.5+,
   [Ghostty](https://ghostty.org) 1.0+, [kitty](https://sw.kovidgoyal.net/kitty/) 0.38+ or
-  [Warp](https://www.warp.dev) (April 2026 or later). Real Liquid Glass needs macOS 26+ and a
-  recent Ghostty.
+  [Warp](https://www.warp.dev) (April 2026 or later). Real Liquid Glass needs macOS 26+ and
+  Ghostty 1.3+.
 - **Linux:** [Ghostty](https://ghostty.org/download) 1.0+,
   [kitty](https://sw.kovidgoyal.net/kitty/binary/) 0.38+ or [Warp](https://www.warp.dev/download)
   with its command on your PATH, plus `bash`, `curl` and `jq` (`sudo apt install jq`,
@@ -247,7 +247,7 @@ Appearance › Themes, and set the window opacity there.
 ## Usage
 
 ```sh
-iglass install                          # all four variants, blue accent
+iglass install                          # the default look, blue accent (iTerm2 gets all four variants)
 iglass install --accent purple          # pick an accent
 iglass install --contrast high          # stronger colors
 iglass install --appearance dark        # always dark, even when macOS or your desktop is light
@@ -331,11 +331,11 @@ More detail, including what was verified in each terminal's behavior:
 ### Is this real Liquid Glass?
 
 **In Ghostty, yes**, on macOS 26 and later: iglass uses Ghostty's `macos-glass-regular` and
-`macos-glass-clear`, which are Apple's own glass material.
+`macos-glass-clear` (Ghostty 1.3+), which are Apple's own glass material.
 
 **In iTerm2, no**, and no theme can change that. iTerm2 hasn't shipped Liquid Glass for
 terminal windows: a [pull request adding it](https://github.com/gnachman/iTerm2/pull/767) was
-closed because glass breaks window resizing in a terminal. iglass gets as close as iTerm2
+turned down because glass breaks window resizing in a terminal. iglass gets as close as iTerm2
 allows with transparency, blur and a matching palette, and will use real glass if iTerm2 adds it.
 
 ### Is it Liquid Glass on Linux?
@@ -372,8 +372,8 @@ Like the other options, run it with the rest of your choices, e.g.
 ### Ghostty or kitty didn't change.
 
 Quit and reopen it: both read transparency only at launch. If it still looks the same, run
-`iglass doctor`. In Ghostty, a config file loading after yours can override iglass; in kitty,
-settings after iglass's `include` line in `kitty.conf` can.
+`iglass doctor`. In Ghostty, colors, opacity or blur set in your own config override iglass's
+theme; in kitty, settings after iglass's `include` line in `kitty.conf` do.
 
 ### My prompt icons disappeared.
 

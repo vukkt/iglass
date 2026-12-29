@@ -2,8 +2,9 @@
 # Ghostty support: theme files, an iglass config file, and one include line in the user's config.
 #
 # Ghostty reads, in order (later files win):
-#   $XDG_CONFIG_HOME/ghostty/config.ghostty, …/config,
-#   ~/Library/Application Support/com.mitchellh.ghostty/config.ghostty, …/config  (macOS only)
+#   $XDG_CONFIG_HOME/ghostty/config, …/config.ghostty,
+#   ~/Library/Application Support/com.mitchellh.ghostty/config, …/config.ghostty  (macOS only)
+# and only then the files they include. Ghostty before 1.3 reads only the ones named config.
 # iglass writes its themes to $XDG_CONFIG_HOME/ghostty/themes/iglass-<variant>-<mode>, its settings
 # to $XDG_CONFIG_HOME/ghostty/iglass.ghostty, and adds two lines (a comment and an optional
 # `config-file` include) to the config file Ghostty loads last, so iglass takes effect there.
@@ -26,21 +27,7 @@ ghostty_iglass_file() { printf '%s/iglass.ghostty\n' "$(ghostty_xdg_dir)"; }
 
 # Print the path of Ghostty.app (macOS only).
 ghostty_app_path() {
-  is_macos || return 0
-  if [[ -n "${IGLASS_GHOSTTY_APP:-}" ]]; then
-    [[ -d "$IGLASS_GHOSTTY_APP" ]] && printf '%s\n' "$IGLASS_GHOSTTY_APP"
-    return 0
-  fi
-  local candidate
-  for candidate in "/Applications/Ghostty.app" "$HOME/Applications/Ghostty.app"; do
-    if [[ -d "$candidate" ]]; then
-      printf '%s\n' "$candidate"
-      return 0
-    fi
-  done
-  candidate=$(mdfind "kMDItemCFBundleIdentifier == '$GHOSTTY_BUNDLE_ID'" 2>/dev/null | head -n 1)
-  [[ -n "$candidate" && -d "$candidate" ]] && printf '%s\n' "$candidate"
-  return 0
+  macos_app_path "${IGLASS_GHOSTTY_APP:-}" Ghostty "$GHOSTTY_BUNDLE_ID"
 }
 
 ghostty_version() {
@@ -94,10 +81,15 @@ ghostty_running() {
 ghostty_config_candidates() {
   local xdg as
   xdg=$(ghostty_xdg_dir)
-  printf '%s\n' "$xdg/config.ghostty" "$xdg/config"
+  printf '%s\n' "$xdg/config" "$xdg/config.ghostty"
   is_macos || return 0
   as=$(ghostty_appsupport_dir)
-  printf '%s\n' "$as/config.ghostty" "$as/config"
+  printf '%s\n' "$as/config" "$as/config.ghostty"
+}
+
+# The config file name this Ghostty version reads.
+ghostty_config_name() {
+  if version_ge "$(ghostty_version)" 1.3.0; then printf 'config.ghostty\n'; else printf 'config\n'; fi
 }
 
 # The config file iglass should include itself from: the last one Ghostty loads. When none
@@ -109,10 +101,8 @@ ghostty_target_config() {
   done < <(ghostty_config_candidates)
   if [[ -n "$last" ]]; then
     printf '%s\n' "$last"
-  elif version_ge "$(ghostty_version)" 1.2.3; then
-    printf '%s/config.ghostty\n' "$(ghostty_xdg_dir)"
   else
-    printf '%s/config\n' "$(ghostty_xdg_dir)"
+    printf '%s/%s\n' "$(ghostty_xdg_dir)" "$(ghostty_config_name)"
   fi
 }
 
@@ -135,7 +125,7 @@ ghostty_validate() {
   home="$dir/.home"
   mkdir -p "$home/.config/ghostty"
   cp -R "$dir/themes" "$home/.config/ghostty/themes"
-  cp "$dir/iglass.ghostty" "$home/.config/ghostty/config.ghostty"
+  cp "$dir/iglass.ghostty" "$home/.config/ghostty/$(ghostty_config_name)"
   if ! out=$(HOME="$home" XDG_CONFIG_HOME="$home/.config" "$bin" +validate-config 2>&1); then
     printf '%s\n' "$out" >&2
     return 1
@@ -162,7 +152,7 @@ ghostty_glass_mode() { # REQUESTED(auto|native|blur)
   esac
 }
 
-# Ghostty added the macos-glass-* blur values in a recent release; ask it rather than guessing.
+# Ghostty 1.3 added the macos-glass-* blur values; ask it rather than guessing from the version.
 ghostty_supports_native_glass() {
   local bin tmp ok=1
   bin=$(ghostty_bin)
@@ -170,11 +160,12 @@ ghostty_supports_native_glass() {
   mkdir -p "$IGLASS_STATE_DIR" 2>/dev/null
   temp_make tmp -d "$IGLASS_STATE_DIR/.ghostty-probe.XXXXXX" || return 1
   mkdir -p "$tmp/.config/ghostty"
-  printf 'background-blur = macos-glass-regular\n' >"$tmp/.config/ghostty/config.ghostty"
+  printf 'background-blur = macos-glass-regular\n' >"$tmp/.config/ghostty/$(ghostty_config_name)"
   if HOME="$tmp" XDG_CONFIG_HOME="$tmp/.config" "$bin" +validate-config >/dev/null 2>&1; then
     ok=0
   fi
   rm -rf "$tmp"
+  rmdir "$IGLASS_STATE_DIR" 2>/dev/null || true # doctor asks too, and leaves nothing behind
   return $ok
 }
 
@@ -202,7 +193,8 @@ ghostty_settings() {
       + (if $o.window == "no-titlebar"
          then [if $o.platform == "linux" then "gtk-titlebar = false" else "macos-titlebar-style = hidden" end]
          else [] end)
-      + (if $o.fontFamily then ["font-family = \"\($o.fontFamily)\"", "font-size = \($o.fontSize)"] else [] end)
+      + (if $o.fontFamily # the empty value clears families set in the main config
+         then ["font-family = \"\"", "font-family = \"\($o.fontFamily)\"", "font-size = \($o.fontSize)"] else [] end)
     | join("\n")'
 }
 
@@ -226,16 +218,28 @@ ghostty_add_include() {
   GHOSTTY_ADDED_NEWLINE=$CONFIGFILE_ADDED_NEWLINE
   return $rc
 }
-ghostty_remove_include() { # FILE [STRIP_NEWLINE]
-  configfile_remove_include "$1" "$GHOSTTY_MARKER" "$(ghostty_include_line)" "${2:-false}"
+# Remove them from the config file the state records; returns 1 when it can't be written.
+ghostty_remove_include() {
+  configfile_remove_include "$(state_get '.ghostty.config')" "$GHOSTTY_MARKER" "$(ghostty_include_line)" \
+    "$(state_get '.ghostty.addedNewline')" "$(state_get '.ghostty.createdConfig')"
+}
+
+# "real Liquid Glass", "blur", or what the user actually gets.
+ghostty_glass_label() { # OPTIONS_JSON
+  local label
+  label=$(glass_label "$1" ghostty)
+  # An explicit --blur radius uses Ghostty's own blur, even where Liquid Glass is available.
+  if [[ "$label" == blur ]] && jq -e '.glass == "native" and .custom.overrides.blurRadius == null' <<<"$1" >/dev/null; then
+    label="real Liquid Glass"
+  fi
+  printf '%s\n' "$label"
 }
 
 # ghostty_install OPTIONS_JSON
 ghostty_install() {
-  local opts=$1 work themes target f created=false verb=Installed glass
+  local opts=$1 work themes target previous f created=false verb=Installed glass
   [[ -n "$(state_get '.ghostty.installedAt')" ]] && verb=Updated
-  glass=$(jq -r 'if .glass == "native" then "real Liquid Glass" else "blur" end' <<<"$opts")
-  if is_linux && ! desktop_blurs ghostty; then glass="transparency, no blur on this desktop"; fi
+  glass=$(ghostty_glass_label "$opts")
   mkdir -p "$IGLASS_STATE_DIR"
   temp_make work -d "$IGLASS_STATE_DIR/.ghostty.XXXXXX" || die "Could not create a temporary folder."
   ghostty_export_dir "$opts" "$work"
@@ -261,8 +265,14 @@ ghostty_install() {
   rm -rf "$work"
 
   target=$(ghostty_target_config)
+  previous=$(state_get '.ghostty.config')
   [[ -e "$target" ]] || created=true
-  if ghostty_add_include "$target"; then
+  # When the target is read-only, an include still in the file used last time keeps working.
+  if ghostty_add_include "$target" ||
+    { ghostty_has_include "$previous" && target=$previous && ghostty_add_include "$target"; }; then
+    if [[ -n "$previous" && "$previous" != "$target" ]] && ! ghostty_remove_include; then
+      ui_warn "iglass moved to $target, but couldn't edit $previous. Remove the iglass lines from it yourself."
+    fi
     state_update '.ghostty = {version: $v, installedAt: $t, options: $o, config: $c,
                     createdConfig: (if .ghostty.config == $c then .ghostty.createdConfig else $created end),
                     addedNewline: (if $nl == "keep" and .ghostty.config == $c then (.ghostty.addedNewline // false)
@@ -282,23 +292,11 @@ ghostty_install() {
   fi
 }
 
-ghostty_installed() {
-  [[ -f "$(ghostty_iglass_file)" ]] || [[ -n "$(state_get '.ghostty.installedAt')" ]]
-}
-
 ghostty_uninstall() {
   local target f removed=0
   target=$(state_get '.ghostty.config')
   if [[ -n "$target" ]]; then
-    if ghostty_remove_include "$target" "$(state_get '.ghostty.addedNewline')"; then
-      # Delete a config file iglass created that now holds nothing else.
-      if [[ "$(state_get '.ghostty.createdConfig')" == true && -f "$target" ]] &&
-        ! grep -q '[^[:space:]]' "$target"; then
-        rm -f "$target"
-      fi
-    else
-      ui_warn "Couldn't edit $target. Remove the iglass lines from it yourself."
-    fi
+    ghostty_remove_include || ui_warn "Couldn't edit $target. Remove the iglass lines from it yourself."
   fi
   for f in "$(ghostty_themes_dir)"/iglass-*; do
     if [[ -f "$f" ]] && grep -q "^$GHOSTTY_THEME_MARKER" "$f"; then

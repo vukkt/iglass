@@ -388,3 +388,72 @@ for p in sys.argv[1:]:
   run "$IGLASS" doctor
   assert_output_has "kitty accepts your configuration"
 }
+
+@test "kitty: the title bar color is in the theme files on Wayland too, where kitty reads it" {
+  "$IGLASS" install --terminal kitty
+  for f in $themes; do grep -qx 'wayland_titlebar_color background' "$K/$f"; done
+}
+
+@test "kitty: when kitty reads another folder, reinstalling moves iglass there" {
+  mkdir -p "$K"
+  printf 'font_size 14' >"$K/kitty.conf"
+  printf '# mine\n' >"$K/dark-theme.auto.conf"
+  "$IGLASS" install --terminal kitty
+  export KITTY_CONFIG_DIRECTORY="$SANDBOX/kcd"
+  run "$IGLASS" install --terminal kitty
+  assert_success_
+  assert_output_has "moved iglass there from $K"
+  assert_output_has "Updated iglass for kitty"
+  cmp "$K/kitty.conf" <(printf 'font_size 14')
+  cmp "$K/dark-theme.auto.conf" <(printf '# mine\n')
+  [[ ! -e "$K/iglass.conf" ]] || false
+  "$IGLASS" uninstall --terminal kitty
+  [[ ! -e "$SANDBOX/kcd" ]] || false
+}
+
+@test "kitty: your theme file comes back even when an older copy was left in the backups" {
+  mkdir -p "$K"
+  printf '# first\n' >"$K/dark-theme.auto.conf"
+  "$IGLASS" install --terminal kitty
+  printf '# second\n' >"$K/dark-theme.auto.conf"
+  run "$IGLASS" uninstall --terminal kitty
+  assert_output_has "Kept your current kitty dark-theme.auto.conf"
+  "$IGLASS" install --terminal kitty
+  "$IGLASS" uninstall --terminal kitty
+  cmp "$K/dark-theme.auto.conf" <(printf '# second\n')
+  grep -rqx '# first' "$IGLASS_STATE_DIR/backups/kitty-themes"
+}
+
+@test "kitty: --blur 0 with a see-through background isn't called opaque" {
+  run "$IGLASS" install --terminal kitty --opacity 0.7 --blur 0
+  assert_output_has "for kitty (transparency, "
+}
+
+@test "kitty: every link of a chain of symlinks survives; a circle of links is refused" {
+  mkdir -p "$K" "$SANDBOX/dotfiles/a" "$SANDBOX/dotfiles/b"
+  printf 'font_size 14\n' >"$SANDBOX/dotfiles/b/kitty.conf"
+  ln -s ../b/kitty.conf "$SANDBOX/dotfiles/a/kitty.conf"
+  ln -s "$SANDBOX/dotfiles/a/kitty.conf" "$K/kitty.conf"
+  "$IGLASS" install --terminal kitty
+  [[ -L "$K/kitty.conf" && -L "$SANDBOX/dotfiles/a/kitty.conf" ]] || false
+  [[ "$(include_count "$SANDBOX/dotfiles/b/kitty.conf")" == 1 ]] || false
+  "$IGLASS" uninstall --terminal kitty
+  [[ -L "$SANDBOX/dotfiles/a/kitty.conf" ]] || false
+  cmp "$SANDBOX/dotfiles/b/kitty.conf" <(printf 'font_size 14\n')
+  rm "$K/kitty.conf"
+  ln -s kitty.conf "$K/kitty.conf"
+  run "$IGLASS" install --terminal kitty
+  assert_output_has "Couldn't edit $K/kitty.conf"
+}
+
+@test "kitty: uninstall leaves a kitty.conf that became read-only alone, and says so" {
+  mkdir -p "$K"
+  printf 'font_size 14\n' >"$K/kitty.conf"
+  "$IGLASS" install --terminal kitty
+  chmod 444 "$K/kitty.conf"
+  cp "$K/kitty.conf" "$BATS_TEST_TMPDIR/installed"
+  run "$IGLASS" uninstall --terminal kitty
+  assert_output_has "Couldn't edit $K/kitty.conf. Remove the iglass lines from it yourself."
+  cmp "$K/kitty.conf" "$BATS_TEST_TMPDIR/installed"
+  chmod 644 "$K/kitty.conf"
+}

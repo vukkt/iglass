@@ -38,17 +38,23 @@ proc_running() {
   fi
 }
 
+# os_release_value KEY — a value from Linux's os-release, without its quotes (either kind is
+# allowed there); nothing when it's missing.
+os_release_value() {
+  local file=${IGLASS_OS_RELEASE:-/etc/os-release}
+  [[ -r "$file" ]] || return 0
+  sed -n -e "/^$1=/{s/^$1=[\"']*//;s/[\"']*\$//;p;}" "$file" | head -n 1
+}
+
 # The OS name and version, e.g. "macOS 27.0.1" or "Fedora Linux 43".
 os_description() {
   if is_macos; then
     printf 'macOS %s\n' "$(macos_version)"
     return
   fi
-  local file=${IGLASS_OS_RELEASE:-/etc/os-release} name="" version=""
-  if [[ -r "$file" ]]; then
-    name=$(sed -n 's/^NAME=//p' "$file" | head -n 1 | tr -d '"')
-    version=$(sed -n 's/^VERSION_ID=//p' "$file" | head -n 1 | tr -d '"')
-  fi
+  local name version
+  name=$(os_release_value NAME)
+  version=$(os_release_value VERSION_ID)
   printf '%s\n' "${name:-Linux}${version:+ $version}"
 }
 
@@ -222,10 +228,7 @@ desktop_blur_tip() {
 # (Debian, Ubuntu, Mint, Pop!_OS…), fedora, suse, or nothing. From ID and ID_LIKE in os-release.
 distro_family() {
   is_linux || return 0
-  local file=${IGLASS_OS_RELEASE:-/etc/os-release} ids
-  [[ -r "$file" ]] || return 0
-  ids=" $(sed -n -e 's/^ID=//p' -e 's/^ID_LIKE=//p' "$file" | tr -d '"' | tr '\n' ' ') "
-  case "$ids" in
+  case " $(os_release_value ID) $(os_release_value ID_LIKE) " in
     *" arch "*) printf 'arch\n' ;;
     *" debian "* | *" ubuntu "*) printf 'debian\n' ;;
     *" fedora "* | *" rhel "*) printf 'fedora\n' ;;
@@ -244,13 +247,9 @@ package_command() { # PACKAGE
   esac
 }
 
-# How to install a package on this system, for error messages.
+# How to install a package on Linux, for error messages.
 install_hint() { # PACKAGE
   local cmd
-  if is_macos; then
-    printf 'brew install %s\n' "$1"
-    return
-  fi
   cmd=$(package_command "$1")
   if [[ -n "$cmd" ]]; then
     printf 'Install it with: %s\n' "$cmd"
@@ -269,8 +268,17 @@ terminal_name() { # iterm2|ghostty|kitty|warp
   esac
 }
 
-# Where to get Ghostty, kitty or Warp on this system, for messages. Ghostty is packaged only in Arch's
-# repositories; kitty is in all of them (its own installer has the newest version).
+# terminal_present TERMINAL — true when it's installed on this system.
+terminal_present() { # iterm2|ghostty|kitty|warp
+  case "$1" in
+    iterm2) [[ -n "$(iterm_app_path)" ]] ;;
+    *) "${1}_present" ;;
+  esac
+}
+
+# Where to get Ghostty, kitty or Warp on this system, for messages. A package command for Ghostty is
+# given only on Arch: elsewhere it depends on the release (Ubuntu has it from 26.04 on). kitty is in
+# all the repositories (its own installer has the newest version).
 terminal_get_hint() { # ghostty|kitty|warp
   local cmd=""
   case "$1" in

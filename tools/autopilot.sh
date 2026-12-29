@@ -14,6 +14,9 @@
 #
 # Needs: gh with GH_TOKEN (contents, actions and issues: write), jq, git with full history.
 # DRY_RUN=1 reports what it would do and changes nothing.
+#
+# What gh lists goes into a variable before a loop reads it: a failed call then stops the script,
+# where in < <(gh …) it would look like an empty list, and like everything is fine.
 
 set -euo pipefail
 
@@ -62,10 +65,10 @@ if [[ -z "$published_now" ]]; then
   IFS=$'\t' read -r latest title published < <(gh release view --repo "$repo" \
     --json tagName,name,publishedAt --jq '[.tagName, .name, .publishedAt] | @tsv')
   age=$(hours_since "$published")
-  tap=$(curl -fsSL https://raw.githubusercontent.com/vukkt/homebrew-tap/main/Formula/iglass.rb |
+  tap=$(curl -fsSL --retry 3 https://raw.githubusercontent.com/vukkt/homebrew-tap/main/Formula/iglass.rb |
     sed -n 's|^  url ".*/archive/refs/tags/\(v[^"]*\)\.tar\.gz"$|\1|p')
   want=$("$root/tools/portfolio-release.sh" --line "$latest" "$title" "$published")
-  has=$(curl -fsSL https://raw.githubusercontent.com/vukkt/vuk-portfolio/main/.skills/vuk-portfolio/data/portfolio_content.json |
+  has=$(curl -fsSL --retry 3 https://raw.githubusercontent.com/vukkt/vuk-portfolio/main/.skills/vuk-portfolio/data/portfolio_content.json |
     jq -r '.hero.glance[] | select(.label == "Latest release") | .value')
   behind=()
   [[ "$tap" == "$latest" ]] || behind+=("Homebrew has ${tap:-nothing}")
@@ -87,31 +90,37 @@ fi
 
 # 3. Workflows GitHub switched off after 60 days without activity. One switched off by hand
 # stays off.
+disabled=$(gh api "repos/$repo/actions/workflows" \
+  --jq '.workflows[] | select(.state == "disabled_inactivity") | "\(.id) \(.name)"')
 while read -r id name; do
   [[ -n "$id" ]] || continue
   act gh api -X PUT "repos/$repo/actions/workflows/$id/enable"
   did "Turned the $name workflow back on (GitHub had switched it off for inactivity)."
-done < <(gh api "repos/$repo/actions/workflows" \
-  --jq '.workflows[] | select(.state == "disabled_inactivity") | "\(.id) \(.name)"')
+done <<<"$disabled"
 
 # Branches of merged PRs: GitHub deletes them by itself only when a person merges, not a bot.
-# A branch with an open PR, or with no PR at all, stays.
-while read -r branch; do
+# A branch with an open PR, with no PR at all, or with commits its merged PR didn't have, stays.
+branches=$(gh api "repos/$repo/branches" --paginate --jq '.[] | "\(.name) \(.commit.sha)"')
+while read -r branch tip; do
   [[ -n "$branch" && "$branch" != main ]] || continue
-  state=$(gh pr list --repo "$repo" --head "$branch" --state all --limit 5 --json state \
-    --jq 'if any(.[]; .state == "OPEN") then "OPEN" else (.[0].state // "") end')
-  [[ "$state" == MERGED ]] || continue
+  # The newest PR from this repository's branch; a fork can have a branch of the same name.
+  merged=$(gh pr list --repo "$repo" --head "$branch" --state all --json state,headRefOid,isCrossRepository \
+    --jq 'map(select(.isCrossRepository | not)) | if any(.[]; .state == "OPEN") then empty
+      else .[0] // empty | select(.state == "MERGED") | .headRefOid end')
+  [[ "$merged" == "$tip" ]] || continue
   act gh api -X DELETE "repos/$repo/git/refs/heads/$branch" --silent
   did "Deleted the branch $branch: its PR is merged."
-done < <(gh api "repos/$repo/branches" --paginate --jq '.[].name')
+done <<<"$branches"
 
-# 4. The latest finished run of each workflow (a run cancelled by a newer one doesn't count).
+# 4. The latest finished run of each workflow on main or a release tag (a run cancelled by a newer
+# one doesn't count, nor does a PR's, whose branch in a fork can be called main too).
 for wf in ci.yml release.yml pages.yml; do
-  IFS=$'\t' read -r conclusion url name < <(gh run list --repo "$repo" --workflow "$wf" --limit 10 \
-    --json conclusion,status,url,workflowName,headBranch --jq '[.[] | select(.status == "completed"
+  last=$(gh run list --repo "$repo" --workflow "$wf" --limit 50 \
+    --json conclusion,status,url,workflowName,headBranch,event --jq '[.[] | select(.status == "completed"
       and .conclusion != "cancelled" and .conclusion != "skipped"
-      and (.headBranch == "main" or (.headBranch | startswith("v"))))][0]
-      | [.conclusion, .url, .workflowName] | @tsv') || true
+      and .event != "pull_request" and (.headBranch | test("^(main|v[0-9]+\\.[0-9]+\\.[0-9]+)$")))][0]
+      | [.conclusion, .url, .workflowName] | @tsv')
+  IFS=$'\t' read -r conclusion url name <<<"$last"
   case ${conclusion:-none} in
     success | none) ;;
     *) problem "The last ${name:-$wf} run on main ended in $conclusion: $url" ;;
@@ -124,12 +133,13 @@ if [[ -n "$last_weekly" ]] && (($(hours_since "$last_weekly") > 8 * 24)); then
   problem "The weekly CI run last ran $last_weekly, more than 8 days ago."
 fi
 
+bot_prs=$(gh pr list --repo "$repo" --state open --json url,createdAt,author \
+  --jq '.[] | select(.author.is_bot or (.author.login | startswith("app/")))
+    | [.url, .createdAt, .author.login] | @tsv')
 while IFS=$'\t' read -r url created who; do
   [[ -n "$url" ]] || continue
   (($(hours_since "$created") > 72)) && problem "A PR from $who has been open for over 3 days: $url"
-done < <(gh pr list --repo "$repo" --state open --json url,createdAt,author \
-  --jq '.[] | select(.author.is_bot or (.author.login | startswith("app/")))
-    | [.url, .createdAt, .author.login] | @tsv')
+done <<<"$bot_prs"
 
 # 5. The issue.
 issue=$(gh issue list --repo "$repo" --label autopilot --state open --json number \

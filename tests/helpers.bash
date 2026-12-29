@@ -270,7 +270,8 @@ EOF
 echo "open $*" >>"$MOCK_LOG"
 EOF
 
-  # launchctl submit runs the job right away, in the foreground.
+  # launchctl submit runs the job right away, in the foreground. list finds a job only when a
+  # test made $MOCK_DIR/job.LABEL.
   cat >"$MOCK_DIR/bin/launchctl" <<'EOF'
 #!/bin/bash
 case "$1" in
@@ -281,6 +282,7 @@ case "$1" in
     "$@"
     ;;
   remove) echo "launchctl remove $2" >>"$MOCK_LOG" ;;
+  list) [[ -e "$MOCK_DIR/job.$2" ]] || exit 113 ;;
 esac
 EOF
 

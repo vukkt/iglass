@@ -6,6 +6,7 @@
 # Options: see show_help below, or run with --help (piped: … | bash -s -- --help).
 
 set -euo pipefail
+unset CDPATH # with it set, cd can land elsewhere and prints where it went
 
 # Printed from here rather than read back from this file: piped into bash, there is no file.
 show_help() {
@@ -42,6 +43,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# The links below need an absolute path, and the same one whether or not it was given with a final slash.
+[[ "$prefix" == /* ]] || prefix="$PWD/$prefix"
+prefix=${prefix%/}
 share="$prefix/share/iglass"
 bin="$prefix/bin"
 # Where each shell looks for completions under a prefix, and the file iglass ships for it.
@@ -68,7 +72,10 @@ remove_completions() {
 }
 
 if [[ $action == uninstall ]]; then
-  if [[ -L "$bin/iglass" ]]; then rm -f "$bin/iglass"; fi
+  # Only this install's link (or a dangling one): another iglass, e.g. Homebrew's, may be there.
+  if [[ -L "$bin/iglass" ]] && [[ ! -e "$bin/iglass" || "$bin/iglass" -ef "$share/bin/iglass" ]]; then
+    rm -f "$bin/iglass"
+  fi
   remove_completions
   rm -rf "$share"
   say "Removed the iglass command."
@@ -90,7 +97,7 @@ fi
 if ! command -v jq >/dev/null 2>&1; then
   [[ $os == macos ]] && fail "jq not found. iglass needs macOS 15 or later (it includes /usr/bin/jq)."
   # The distribution's own package manager, from ID and ID_LIKE (Garuda, CachyOS and Manjaro are Arch-like).
-  ids=" $(sed -n -e 's/^ID=//p' -e 's/^ID_LIKE=//p' "${IGLASS_OS_RELEASE:-/etc/os-release}" 2>/dev/null | tr -d '"' | tr '\n' ' ') "
+  ids=" $(sed -n -e 's/^ID=//p' -e 's/^ID_LIKE=//p' "${IGLASS_OS_RELEASE:-/etc/os-release}" 2>/dev/null | tr -d "\"'" | tr '\n' ' ') "
   case "$ids" in
     *" arch "*) fail "iglass needs jq. Install it with: sudo pacman -S jq" ;;
     *" debian "* | *" ubuntu "*) fail "iglass needs jq. Install it with: sudo apt install jq" ;;
@@ -128,6 +135,7 @@ done
 # Stage next to the destination, then swap it in, so a failed copy never leaves half an install.
 mkdir -p "$prefix/share" "$bin"
 stage=$(mktemp -d "$prefix/share/.iglass.XXXXXX")
+chmod 755 "$stage" # mktemp's 700 would lock other users out of a shared prefix
 cp -R "$src/bin" "$src/lib" "$src/data" "$stage/"
 [[ -f "$src/LICENSE" ]] && cp "$src/LICENSE" "$stage/"
 [[ -d "$src/completions" ]] && cp -R "$src/completions" "$stage/" # releases since 1.7.0
@@ -164,7 +172,8 @@ case ":$PATH:" in
   *":$bin:"*) say "Next: iglass install" ;;
   *)
     case "${SHELL:-}" in
-      */bash) rc=.bashrc ;;
+      # Terminals on macOS start login shells, and bash reads .bashrc only in the others.
+      */bash) if [[ $os == macos ]]; then rc=.bash_profile; else rc=.bashrc; fi ;;
       */fish) rc="" ;;
       *) rc=.zshrc ;;
     esac

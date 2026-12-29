@@ -24,9 +24,10 @@ x=120 y=140 w=760 h=520 margin=60
 work=$(mktemp -d)
 backdrop_window="" demo_window=""
 
-# Save the user's install so it can be put back byte for byte.
-cp -p "$profiles_dir/iglass.json" "$work/saved-profile.json" 2>/dev/null || true
-cp -p "$state_dir/state.json" "$work/saved-state.json" 2>/dev/null || true
+# Save the user's install so it can be put back byte for byte. A file that's there but can't be
+# saved stops the script here: cleanup removes what has no saved copy.
+[[ ! -e "$profiles_dir/iglass.json" ]] || cp -p "$profiles_dir/iglass.json" "$work/saved-profile.json"
+[[ ! -e "$state_dir/state.json" ]] || cp -p "$state_dir/state.json" "$work/saved-state.json"
 
 cleanup() {
   local id
@@ -43,6 +44,8 @@ cleanup() {
   fi
   if [[ -f "$work/saved-state.json" ]]; then
     cp -p "$work/saved-state.json" "$state_dir/state.json"
+  else
+    rm -f "$state_dir/state.json"
   fi
   rm -rf "$work"
 }

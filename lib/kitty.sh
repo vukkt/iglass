@@ -40,27 +40,12 @@ kitty_config_dir() {
   done
   printf '%s/kitty\n' "${XDG_CONFIG_HOME:-$HOME/.config}"
 }
-kitty_conf() { printf '%s/kitty.conf\n' "$(kitty_config_dir)"; }
 kitty_iglass_file() { printf '%s/iglass.conf\n' "$(kitty_config_dir)"; }
 kitty_include_line() { printf 'include %s\n' "$(kitty_iglass_file)"; }
 
 # Print the path of kitty.app (macOS only).
 kitty_app_path() {
-  is_macos || return 0
-  if [[ -n "${IGLASS_KITTY_APP:-}" ]]; then
-    [[ -d "$IGLASS_KITTY_APP" ]] && printf '%s\n' "$IGLASS_KITTY_APP"
-    return 0
-  fi
-  local candidate
-  for candidate in "/Applications/kitty.app" "$HOME/Applications/kitty.app"; do
-    if [[ -d "$candidate" ]]; then
-      printf '%s\n' "$candidate"
-      return 0
-    fi
-  done
-  candidate=$(mdfind "kMDItemCFBundleIdentifier == '$KITTY_BUNDLE_ID'" 2>/dev/null | head -n 1)
-  [[ -n "$candidate" && -d "$candidate" ]] && printf '%s\n' "$candidate"
-  return 0
+  macos_app_path "${IGLASS_KITTY_APP:-}" kitty "$KITTY_BUNDLE_ID"
 }
 
 # Print the path of the kitty executable, or nothing if kitty is not installed.
@@ -123,18 +108,10 @@ kitty_colors() {
     -f "$IGLASS_ROOT/lib/kitty.jq"
 }
 
-# kitty_glass OPTIONS_JSON — print "OPACITY BLUR" for the chosen variant or custom settings.
-kitty_glass() {
-  jq -nr --slurpfile palette "$IGLASS_PALETTE" --argjson o "$1" '
-    $palette[0] as $p
-    | (if $o.custom then $p.variants[$o.custom.base] + $o.custom.overrides else $p.variants[$o.variant] end) as $v
-    | "\(((1 - $v.transparency) * 100 | round) / 100) \(if ($v.blur | not) or $v.blurRadius == 0 then 0 else $v.blurRadius end)"'
-}
-
 # kitty_settings OPTIONS_JSON — print iglass.conf.
 kitty_settings() {
   local opts=$1 opacity blur fallback
-  read -r opacity blur <<<"$(kitty_glass "$opts")"
+  read -r opacity blur <<<"$(glass_values "$opts")"
   fallback=$(jq -r 'if (.appearance // "auto") == "auto" then "dark" else .appearance end' <<<"$opts")
   jq -nr --argjson o "$opts" --arg opacity "$opacity" --arg blur "$blur" '
     [
@@ -148,35 +125,28 @@ kitty_settings() {
     ]
     + (if $o.cursor == "keep" then []
        else ["cursor_shape \({"bar": "beam", "box": "block", "underline": "underline"}[$o.cursor])"] end)
-    + (if $o.window == "no-titlebar" then ["hide_window_decorations titlebar-only"]
-       elif $o.window == "native" then ["wayland_titlebar_color background"] else [] end)
+    + (if $o.window == "no-titlebar" then ["hide_window_decorations titlebar-only"] else [] end)
     + (if $o.fontFamily then ["font_family \($o.fontFamily)", "font_size \($o.fontSize)"] else [] end)
     | join("\n")'
   printf '\n'
   kitty_colors "$opts" "$fallback" "Colors for kitty before 0.38"
 }
 
-# The colors file for each theme file kitty switches between. A pinned appearance
-# (--appearance dark|light) puts the same colors in all three.
-kitty_theme_mode() { # OPTIONS_JSON THEME_FILE
-  local pinned
-  pinned=$(jq -r '.appearance // "auto"' <<<"$1")
-  if [[ "$pinned" != auto ]]; then
-    printf '%s\n' "$pinned"
-  elif [[ "$2" == dark-theme.auto.conf ]]; then
-    printf 'dark\n'
-  else
-    printf 'light\n' # light, and no-preference (what GNOME reports in light mode)
-  fi
-}
-
 # kitty_export_dir OPTIONS_JSON DIR — write iglass.conf and the three theme files into DIR.
+# A pinned appearance (--appearance dark|light) puts the same colors in all three.
 kitty_export_dir() {
-  local opts=$1 dir=$2 f mode
+  local opts=$1 dir=$2 f mode pinned
   mkdir -p "$dir"
   kitty_settings "$opts" >"$dir/iglass.conf"
+  pinned=$(jq -r '.appearance // "auto"' <<<"$opts")
   for f in $KITTY_THEME_FILES; do
-    mode=$(kitty_theme_mode "$opts" "$f")
+    if [[ "$pinned" != auto ]]; then
+      mode=$pinned
+    elif [[ "$f" == dark-theme.auto.conf ]]; then
+      mode=dark
+    else
+      mode=light # light, and no-preference (what GNOME reports in light mode)
+    fi
     kitty_colors "$opts" "$mode" "iglass colors for kitty: ${f%%-theme.auto.conf} system appearance → iglass $mode" >"$dir/$f"
   done
 }
@@ -185,7 +155,7 @@ kitty_is_ours() { [[ -f "$1" ]] && grep -q "^$KITTY_GEN_MARKER" "$1"; }
 
 # kitty_install OPTIONS_JSON
 kitty_install() {
-  local opts=$1 dir target work f saved created=false verb=Installed look backups files
+  local opts=$1 dir old_dir target work f saved created=false verb=Installed look backups files
   [[ -n "$(state_get '.kitty.installedAt')" ]] && verb=Updated
   dir=$(kitty_config_dir)
   target="$dir/kitty.conf"
@@ -201,16 +171,25 @@ kitty_install() {
   fi
   mkdir -p "$dir" || die "Could not create $dir."
 
+  # kitty reads another folder than last time: undo the install there first.
+  old_dir=$(state_get '.kitty.dir')
+  if [[ -n "$old_dir" && "$old_dir" != "$dir" ]]; then
+    kitty_uninstall >/dev/null
+    ui_info "kitty now reads its config from $dir; moved iglass there from $old_dir."
+  fi
+
   # A user's own light/dark theme files would override iglass's colors: set them aside, once.
   backups="$IGLASS_STATE_DIR/backups/kitty-themes"
   saved=$(state_get '.kitty.savedThemes // [] | join(" ")')
   for f in $KITTY_THEME_FILES; do
     if [[ -e "$dir/$f" ]] && ! kitty_is_ours "$dir/$f"; then
       mkdir -p "$backups"
-      if [[ -e "$backups/$f" ]]; then # made after iglass was installed; keep it too
+      if [[ -e "$backups/$f" && " $saved " == *" $f "* ]]; then # made after iglass was installed; keep it too
         mv -f "$dir/$f" "$backups/$f.newer-$(date +%Y%m%d%H%M%S)"
         ui_warn "Moved your newer kitty $f aside to $backups (your original is restored on uninstall)."
       else
+        # A copy no install refers to any more (an uninstall kept a newer file): keep both.
+        [[ ! -e "$backups/$f" ]] || mv -f "$backups/$f" "$backups/$f.older-$(date +%Y%m%d%H%M%S)"
         mv -f "$dir/$f" "$backups/$f"
         saved="$saved $f"
       fi
@@ -231,7 +210,7 @@ kitty_install() {
                     savedThemes: ($saved | split(" ") | map(select(. != "")) | unique)}' \
       --arg v "$IGLASS_VERSION" --arg t "$(now_iso)" --argjson o "$opts" --arg d "$dir" --arg c "$target" \
       --argjson created "$created" --arg nl "$CONFIGFILE_ADDED_NEWLINE" --arg saved "$saved"
-    ui_ok "$verb iglass for kitty ($(kitty_glass_label "$opts"), $look$(install_summary "$opts"))."
+    ui_ok "$verb iglass for kitty ($(glass_label "$opts" kitty), $look$(install_summary "$opts"))."
   else
     state_update '.kitty = {version: $v, installedAt: $t, options: $o, dir: $d, config: null,
                     savedThemes: ($saved | split(" ") | map(select(. != "")) | unique)}' \
@@ -251,32 +230,15 @@ kitty_install() {
   fi
 }
 
-# "blur", or what the user actually gets where blur depends on the desktop.
-kitty_glass_label() { # OPTIONS_JSON
-  local blur
-  read -r _ blur <<<"$(kitty_glass "$1")"
-  if [[ "$blur" == 0 ]]; then
-    printf 'opaque\n'
-  elif is_linux && ! desktop_blurs kitty; then
-    printf 'transparency, no blur on this desktop\n'
-  else
-    printf 'blur\n'
-  fi
-}
-
 kitty_uninstall() {
   local dir target f removed=0 backups
   dir=$(state_get '.kitty.dir')
   [[ -n "$dir" ]] || dir=$(kitty_config_dir)
   target=$(state_get '.kitty.config')
   if [[ -n "$target" ]]; then
-    if configfile_remove_include "$target" "$KITTY_MARKER" "include $dir/iglass.conf" "$(state_get '.kitty.addedNewline')"; then
-      if [[ "$(state_get '.kitty.createdConfig')" == true && -f "$target" ]] && ! grep -q '[^[:space:]]' "$target"; then
-        rm -f "$target"
-      fi
-    else
+    configfile_remove_include "$target" "$KITTY_MARKER" "include $dir/iglass.conf" \
+      "$(state_get '.kitty.addedNewline')" "$(state_get '.kitty.createdConfig')" ||
       ui_warn "Couldn't edit $target. Remove the iglass lines from it yourself."
-    fi
   fi
   for f in iglass.conf $KITTY_THEME_FILES; do
     if kitty_is_ours "$dir/$f"; then
@@ -309,7 +271,7 @@ kitty_uninstall() {
 # Open a new kitty window with a variant's glass (the colors are the installed ones).
 kitty_preview() { # OPTIONS_JSON
   local opacity blur app bin
-  read -r opacity blur <<<"$(kitty_glass "$1")"
+  read -r opacity blur <<<"$(glass_values "$1")"
   app=$(kitty_app_path)
   if [[ -n "$app" && -z "${IGLASS_KITTY_BIN:-}" ]]; then
     open -na "$app" --args -o "background_opacity=$opacity" -o "background_blur=$blur"
